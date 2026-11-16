@@ -3,6 +3,7 @@
 import * as db from './db.js';
 import { cfg } from './db.js';
 import { base, todayStr, FAMILY, familyMember, nowISO } from './models.js';
+import { parseSearch, amountOk } from './search.js';
 
 export const mine = (r) => r.ownerId === cfg.memberId;
 export const canEdit = (t) => t.ownerId === cfg.memberId;
@@ -40,8 +41,20 @@ export function query(f = {}) {
   if (f.max) list = list.filter((t) => t.amount <= f.max);
   if (f.text?.trim()) {
     // every word typed must appear somewhere on the entry: note, tags, category, subcategory, amount, account, type, who, date
-    const words = clean(f.text).split(/\s+/).filter(Boolean).map((w) => w.replace(/,/g, ''));
-    list = list.filter((t) => { const hay = searchText(t); return words.every((w) => hay.includes(w)); });
+    const sx = parseSearch(clean(f.text));
+    const words = sx.words.map((w) => w.replace(/,/g, '')).filter(Boolean);
+    const has = (name, wants) => wants.every((w) => clean(name).includes(w));
+    list = list.filter((t) => {
+      if (!amountOk(t.amount, sx)) return false;
+      if (sx.type.length && !sx.type.every((w) => t.type.startsWith(w))) return false;
+      if (sx.cat.length && !sx.cat.every((w) => clean(db.get('categories', t.categoryId)?.name).includes(w) || clean(db.get('categories', t.subcategoryId)?.name).includes(w))) return false;
+      if (sx.acc.length && !sx.acc.every((w) => clean(db.get('accounts', t.accountId)?.name).includes(w) || clean(db.get('accounts', t.toAccountId)?.name).includes(w))) return false;
+      if (sx.member.length && !has(db.get('members', t.ownerId)?.name, sx.member)) return false;
+      if (sx.note.length && !has(t.note, sx.note)) return false;
+      if (!words.length) return true;
+      const hay = searchText(t);
+      return words.every((w) => hay.includes(w));
+    });
   }
   return list.sort(newestFirst);
 }

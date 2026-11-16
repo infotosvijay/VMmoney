@@ -5,6 +5,7 @@ import { esc, thisMonth, addMonths, monthRange, monthLabel } from '../models.js'
 import * as tx from '../transactions.js';
 import * as reports from '../reports.js';
 import { viewOf, whoSeg } from './rows.js';
+import * as cats from '../categories.js';
 import { onSwipe, $, money, download, drawChart, cssVar } from './components.js';
 
 export async function reportsScreen(root, ctx) {
@@ -28,6 +29,12 @@ export async function reportsScreen(root, ctx) {
   const rows = reports.byCategory(list, kind);
   const prevRows = new Map(reports.byCategory(q(rangeOf(prevKey)), kind).map((r) => [r.id, r.total]));
   const kindTotal = kind === 'expense' ? tot.expense : tot.income;
+  // compare with the period before, and (for a month) the same month last year
+  const prevTot = reports.totals(q(rangeOf(prevKey)));
+  const yearAgoKey = mode === 'month' ? `${Number(d.slice(0, 4)) - 1}-${d.slice(5)}` : null;
+  const yearAgoTot = yearAgoKey ? reports.totals(q(rangeOf(yearAgoKey))) : null;
+  const notes = reports.topNotes(list, kind, 5);
+  const statement = reports.statementRows(list);
   const label = mode === 'year' ? d : monthLabel(d);
   const prevLabel = mode === 'year' ? prevKey : monthLabel(prevKey, false);
   const trendEnd = mode === 'year' ? `${d}-12` : d;
@@ -35,6 +42,14 @@ export async function reportsScreen(root, ctx) {
   const trend = reports.monthlyTrend(q({}), mode === 'year' ? 12 : 6, trendEnd);
   const members = hub ? reports.byMember(list) : [];
   const detail = (id) => `#/category?c=${encodeURIComponent(id)}&d=${d}&p=${mode}&t=${kind}${view.w && view.w !== 'me' ? '&w=' + view.w : ''}`;
+
+  // one cell of the comparison table: the amount and how this period differs. Spending up is bad; income and savings up is good.
+  const vs = (now, before, goodWhenUp) => {
+    const pct = reports.change(now, before);
+    const note = pct === null ? '<span class="muted small">no data</span>' : !pct ? '<span class="muted small">same</span>' : `<span class="small ${(pct > 0) === goodWhenUp ? 'income' : 'expense'}">${pct > 0 ? '▲' : '▼'} ${Math.abs(pct)}%</span>`;
+    return `<td class="r num">${money(before)}<br>${note}</td>`;
+  };
+  const cmpRows = [['Income', 'income', true], ['Expenses', 'expense', false], ['Saved', 'net', true]];
 
   const delta = (r) => {
     const before = prevRows.get(r.id);
@@ -51,9 +66,9 @@ export async function reportsScreen(root, ctx) {
     <div class="row between no-print" style="margin-bottom:12px">
       <div class="seg" style="min-width:160px"><button data-p="month" class="${mode === 'month' ? 'on' : ''}">Monthly</button><button data-p="year" class="${mode === 'year' ? 'on' : ''}">Yearly</button></div>
       <div class="row"><button class="btn small" data-nav="-1" aria-label="Previous">‹</button><b>${esc(label)}</b><button class="btn small" data-nav="1" aria-label="Next">›</button></div>
-      <div class="row"><button class="btn small" data-csv>⬇ CSV</button><button class="btn small" data-print>🖨 PDF</button></div>
+      <div class="row"><button class="btn small" data-csv>⬇ CSV</button><button class="btn small" data-print>🖨 PDF statement</button></div>
     </div>
-    <h2 class="muted small" style="display:none" id="print-title">${hub ? 'Family' : esc(cfg.memberName)} report: ${esc(label)}</h2>
+    <h2 class="muted small print-title" id="print-title">${hub ? 'Family' : esc(cfg.memberName)} report: ${esc(label)}</h2>
     <div class="tabs2" role="tablist" data-swipe="kind">
       <button data-k="income" class="${kind === 'income' ? 'on' : ''}" role="tab" aria-selected="${kind === 'income'}">Income <b class="num income">${money(tot.income)}</b></button>
       <button data-k="expense" class="${kind === 'expense' ? 'on' : ''}" role="tab" aria-selected="${kind === 'expense'}">Expenses <b class="num expense">${money(tot.expense)}</b></button>
@@ -71,8 +86,20 @@ export async function reportsScreen(root, ctx) {
         <span class="grow">${esc(r.icon)} ${esc(r.name)} <span class="muted small">(${r.count})</span></span><span class="num">${money(r.total)}</span><span class="delta">${delta(r)}</span></a>`).join('') : '<p class="muted">Nothing recorded.</p>'}
       <p class="muted small no-print" style="margin:8px 2px">Tap a category for its subcategories, month-by-month history and daily entries.</p>
     </div>
+    <div class="card"><h2>Compared with</h2>
+      <table class="tbl"><thead><tr><th></th><th class="r">${esc(label)}</th><th class="r">${esc(prevLabel)}</th>${yearAgoTot ? `<th class="r">${esc(monthLabel(yearAgoKey, false))}</th>` : ''}</tr></thead>
+        <tbody>${cmpRows.map(([name, k, good]) => `<tr><td>${name}</td><td class="r num">${money(tot[k])}</td>${vs(tot[k], prevTot[k], good)}${yearAgoTot ? vs(tot[k], yearAgoTot[k], good) : ''}</tr>`).join('')}</tbody></table>
+    </div>
+    ${notes.length ? `<div class="card" style="padding:6px 12px"><div class="card-head" style="padding-top:8px"><h2>Top ${kind === 'expense' ? 'spending' : 'income'} notes</h2><span class="muted small">same note added together</span></div>
+      ${notes.map((n, i) => `<div class="rank"><span class="pct" style="background:var(--brand);color:var(--brand-ink)">${i + 1}</span><span class="grow">${esc(n.note)} <span class="muted small">(${n.count})</span></span><span class="num">${money(n.total)}</span></div>`).join('')}</div>` : ''}
     ${hub ? `<div class="card"><h2>Member comparison</h2>${members.length ? `<div class="chart-box"><canvas id="c-mem" aria-label="Members"></canvas></div>
       <table class="tbl"><thead><tr><th>Member</th><th class="r">Income</th><th class="r">Expense</th><th class="r">In hand</th></tr></thead><tbody>${members.map((m) => `<tr><td><span class="dot" style="background:${esc(m.color)}"></span> ${esc(m.name)}</td><td class="r num income">${money(m.income)}</td><td class="r num expense">${money(m.expense)}</td><td class="r num">${money(tx.inHand(m.id, upTo).total)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No data.</p>'}</div>` : ''}
+    <div class="print-only" aria-hidden="true">
+      <h2>Statement: ${esc(label)}</h2>
+      <p>Income ${money(tot.income)} · Expenses ${money(tot.expense)} · Saved ${money(tot.net)} · ${statement.length} entries</p>
+      <table class="tbl"><thead><tr><th>Date</th>${hub ? '<th>Member</th>' : ''}<th>Category</th><th>Note</th><th>Account</th><th class="r">Amount</th></tr></thead>
+        <tbody>${statement.map((t) => `<tr><td class="num">${esc(t.date)}</td>${hub ? `<td>${esc(tx.memberName(t.ownerId))}</td>` : ''}<td>${esc(t.type === 'transfer' ? 'Transfer' : cats.pathLabel(t))}</td><td>${esc(t.note)}</td><td>${esc(tx.accountName(t.accountId))}</td><td class="r num">${t.type === 'income' ? '+' : t.type === 'expense' ? '−' : ''}${money(t.amount)}</td></tr>`).join('')}</tbody></table>
+    </div>
   `;
 
   root.onclick = (e) => {
@@ -82,7 +109,7 @@ export async function reportsScreen(root, ctx) {
     if (b?.dataset.w) return go({ w: b.dataset.w === 'me' ? '' : b.dataset.w });
     if (b?.dataset.nav) return go({ d: mode === 'year' ? String(Number(d) + Number(b.dataset.nav)) : addMonths(d, Number(b.dataset.nav)) });
     if (b && 'csv' in b.dataset) return download(`mm-report-${d}.csv`, reports.toCSV(list), 'text/csv');
-    if (b && 'print' in b.dataset) { $('#print-title', root).style.display = 'block'; window.print(); }
+    if (b && 'print' in b.dataset) window.print();
   };
 
   // Swipe on the Income / Expenses tabs, the pie or the category list: Income <-> Expenses.

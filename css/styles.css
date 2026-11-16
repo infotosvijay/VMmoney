@@ -256,6 +256,10 @@ dialog.sheet::backdrop { background: rgba(0,0,0,.45); }
   .card { box-shadow: none; break-inside: avoid; }
   #main-col { padding: 0; }
   .chart-box { height: 220px; }
+  .print-title { display: block; }
+  .print-only { display: block; break-before: page; }
+  .print-only .tbl th { position: static; }
+  .print-only tr { break-inside: avoid; }
 }
 
 /* ---------- Balances ---------- */
@@ -382,3 +386,6 @@ html, body { overscroll-behavior-x: none; }
 .day-head .day-plus { text-decoration: none; }
 .day-head .day-plus:hover .day-add, .day-head .day-plus:focus-visible .day-add { filter: brightness(1.15); }
 .chips button[aria-pressed="true"] { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
+
+/* v1.21 reports */
+.print-title, .print-only { display: none; }
