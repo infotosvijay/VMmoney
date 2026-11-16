@@ -55,8 +55,8 @@ export async function reportsScreen(root, ctx) {
     </div>
     <h2 class="muted small" style="display:none" id="print-title">${hub ? 'Family' : esc(cfg.memberName)} report: ${esc(label)}</h2>
     <div class="tabs2" role="tablist" data-swipe="kind">
-      <button data-k="income" class="${kind === 'income' ? 'on' : ''}" role="tab">Income <b class="num income">${money(tot.income)}</b></button>
-      <button data-k="expense" class="${kind === 'expense' ? 'on' : ''}" role="tab">Expenses <b class="num expense">${money(tot.expense)}</b></button>
+      <button data-k="income" class="${kind === 'income' ? 'on' : ''}" role="tab" aria-selected="${kind === 'income'}">Income <b class="num income">${money(tot.income)}</b></button>
+      <button data-k="expense" class="${kind === 'expense' ? 'on' : ''}" role="tab" aria-selected="${kind === 'expense'}">Expenses <b class="num expense">${money(tot.expense)}</b></button>
     </div>
     <div class="row small muted" style="margin:6px 2px 12px">Saved <b class="num ${tot.net >= 0 ? 'income' : 'expense'}">${money(tot.net)}</b> · Savings rate <b>${tot.income ? Math.round((tot.net / tot.income) * 100) : 0}%</b></div>
 

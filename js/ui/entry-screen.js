@@ -54,7 +54,7 @@ export async function entryScreen(root, ctx) {
     root.innerHTML = `
       <form id="f" class="stack" novalidate>
         <div class="seg" role="tablist">
-          ${['expense', 'income', 'transfer'].map((t) => `<button type="button" data-type="${t}" class="${st.type === t ? 'on' : ''} ${t}-t">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}
+          ${['expense', 'income', 'transfer'].map((t) => `<button type="button" role="tab" aria-selected="${st.type === t}" data-type="${t}" class="${st.type === t ? 'on' : ''} ${t}-t">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}
         </div>
         ${isT ? `<div class="seg"><button type="button" data-xfer="own" class="${mT ? '' : 'on'}">Between my accounts</button><button type="button" data-xfer="member" class="${mT ? 'on' : ''}">With ${esc(other.name)}</button></div>
         ${mT ? `<div class="seg"><button type="button" data-dir="out" class="${st.direction === 'in' ? '' : 'on'}">I paid ${esc(other.name)}</button><button type="button" data-dir="in" class="${st.direction === 'in' ? 'on' : ''}">${esc(other.name)} paid me</button></div>

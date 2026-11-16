@@ -7,7 +7,7 @@ const ASSETS = [
   './css/styles.css',
   './js/version.js', './js/app.js', './js/db.js', './js/models.js', './js/categories.js',
   './js/transactions.js', './js/budgets.js', './js/recurring.js', './js/reports.js',
-  './js/holdings.js', './js/csvimport.js', './js/sync.js', './js/livesync.js', './js/hubfile.js', './js/lock.js',
+  './js/holdings.js', './js/csvimport.js', './js/sync.js', './js/livesync.js', './js/hubfile.js', './js/lock.js', './js/filters.js',
   './js/ui/components.js', './js/ui/rows.js', './js/ui/entry-screen.js', './js/ui/transactions-screen.js', './js/ui/reports-screen.js', './js/ui/position-screens.js', './js/ui/stats-screens.js', './js/ui/settings-screens.js', './js/ui/member-screens.js', './js/ui/hub-screens.js', './js/ui/qr.js',
   './js/vendor/chart.min.js', './js/vendor/peerjs.min.js', './js/vendor/qrcode.min.js', './js/vendor/jsqr.min.js',
   './icons/icon-192.png', './icons/apple-touch-icon.png', './icons/logo-160.png', './icons/icon-512.png', './icons/icon-maskable-512.png'

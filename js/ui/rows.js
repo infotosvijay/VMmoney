@@ -17,7 +17,7 @@ export function viewOf(P) {
 
 export function whoSeg(w) {
   const o = otherMember(cfg.memberId);
-  return `<div class="seg who-seg no-print" role="tablist" aria-label="Whose entries">${[['me', 'Mine'], ['other', o.name], ['all', 'Family']].map(([k, l]) => `<button data-w="${k}" class="${w === k ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>`;
+  return `<div class="seg who-seg no-print" role="tablist" aria-label="Whose entries">${[['me', 'Mine'], ['other', o.name], ['all', 'Family']].map(([k, l]) => `<button type="button" role="tab" aria-selected="${w === k}" data-w="${k}" class="${w === k ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>`;
 }
 
 /** 💵 for cash, 🌐 for online. Empty for moves between your own accounts (the title already says "Online → Cash"). */
@@ -69,7 +69,13 @@ export function groupedList(list, opts) {
     if (t.date !== day) {
       day = t.date;
       const dayTotal = net.get(day) || 0;
-      html += `${html ? '</div>' : ''}<a class="day-head" href="#/add?date=${esc(day)}" title="Add an entry on this date"><span>${esc(dayLabel(day))}</span><span class="row" style="gap:10px"><span class="num">${dayTotal >= 0 ? '+' : '−'}${money(Math.abs(dayTotal))}</span><span class="day-add" aria-label="Add entry on this date">＋</span></span></a><div class="card list" style="padding:0 12px;margin-bottom:6px">`;
+      const total = `<span class="num">${dayTotal >= 0 ? '+' : '−'}${money(Math.abs(dayTotal))}</span>`;
+      const add = `<span class="day-add" aria-hidden="true">＋</span>`;
+      // with `dayFilter` (the Transactions screen) tapping the date shows only that day; the ＋ always adds an entry on it
+      html += `${html ? '</div>' : ''}` + (opts?.dayFilter
+        ? `<div class="day-head"><button type="button" class="day-label" data-day="${esc(day)}" title="Show only this day">${esc(dayLabel(day))}</button><span class="row" style="gap:10px">${total}<a class="day-plus" href="#/add?date=${esc(day)}" title="Add an entry on this date" aria-label="Add entry on ${esc(dayLabel(day))}">${add}</a></span></div>`
+        : `<a class="day-head" href="#/add?date=${esc(day)}" title="Add an entry on this date"><span>${esc(dayLabel(day))}</span><span class="row" style="gap:10px">${total}<span class="day-add" aria-label="Add entry on this date">＋</span></span></a>`)
+        + `<div class="card list" style="padding:0 12px;margin-bottom:6px">`;
     }
     html += txRow(t, opts);
   }
