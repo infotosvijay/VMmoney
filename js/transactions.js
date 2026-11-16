@@ -14,7 +14,7 @@ export function make(data) {
     ...base(cfg.memberId),
     type: 'expense', amount: 0, date: todayStr(),
     categoryId: null, subcategoryId: null, accountId: null, toAccountId: null,
-    paymentMode: 'online', note: '', toMemberId: null, direction: null, tags: [], receiptPhoto: null, recurringId: null,
+    paymentMode: 'online', note: '', toMemberId: null, direction: null, tags: [], receiptPhoto: null, recurringId: null, splitId: null,
     ...data,
   };
 }
@@ -82,6 +82,16 @@ function searchText(t) {
   ].filter((x) => x !== null && x !== undefined && x !== '').join(' '));
   hayCache.set(t, { v, hay });
   return hay;
+}
+
+/** The entry you added most recently (by when it was entered, not its date), for "Repeat last". Transfers are skipped. */
+export function lastEntry() {
+  let best = null;
+  for (const t of db.live('transactions')) {
+    if (t.ownerId !== cfg.memberId || t.type === 'transfer') continue;
+    if (!best || t.createdAt > best.createdAt) best = t;
+  }
+  return best;
 }
 
 /** True once this phone has received the other person's entries from the hub. */

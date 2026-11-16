@@ -2,12 +2,12 @@
 
 import * as db from '../db.js';
 import { cfg } from '../db.js';
-import { esc, otherMember, localDate, todayStr, dayLabel, FREQUENCIES } from '../models.js';
+import { esc, otherMember, localDate, todayStr, dayLabel, FREQUENCIES, uid } from '../models.js';
 import * as cats from '../categories.js';
 import * as tx from '../transactions.js';
 import * as recurring from '../recurring.js';
 import * as budgets from '../budgets.js';
-import { $, toast, confirmDialog, promptDialog, empty, evalAmount } from './components.js';
+import { $, $$, toast, confirmDialog, promptDialog, empty, evalAmount, money } from './components.js';
 
 const yesterday = () => { const d = new Date(); d.setDate(d.getDate() - 1); return localDate(d); };
 
@@ -23,8 +23,10 @@ export async function entryScreen(root, ctx) {
     : {
         type: ctx.params.get('type') || 'expense', amount: '', date: /^\d{4}-\d{2}-\d{2}$/.test(ctx.params.get('date') || '') ? ctx.params.get('date') : todayStr(), categoryId: null, subcategoryId: null,
         accountId: accounts[0]?.id || null, toAccountId: null,
-        note: '', repeat: '', xfer: 'own', direction: 'out',
+        note: '', repeat: '', xfer: 'own', direction: 'out', split: null, // split: [{ cat: 'c:id' | 's:id' | '', amount }] when one bill is divided across categories
       };
+  const last = existing ? null : tx.lastEntry();
+  const lastLabel = () => last && `${(last.subcategoryId && cats.name(last.subcategoryId)) || cats.name(last.categoryId) || 'Entry'} · ${money(last.amount)}`;
 
   // earlier notes for the browser's autofill on the Note field, most used first
   const noteCounts = new Map();
@@ -37,6 +39,22 @@ export async function entryScreen(root, ctx) {
   }
   const noteOptions = [...noteCounts.values()].sort((a, b) => b.count - a.count).slice(0, 500)
     .map((x) => `<option value="${esc(x.text)}"></option>`).join('');
+
+  // ---- split one bill across categories: each line becomes its own entry, tied together by a shared splitId
+  const splitOptions = (selected) => `<option value="">Category…</option>` + cats.tree(st.type, { includeArchived: false }).map(({ cat, subs }) =>
+    `<option value="c:${esc(cat.id)}" ${selected === `c:${cat.id}` ? 'selected' : ''}>${esc(cat.icon)} ${esc(cat.name)}</option>` +
+    subs.map((s) => `<option value="s:${esc(s.id)}" ${selected === `s:${s.id}` ? 'selected' : ''}>&nbsp;&nbsp;– ${esc(s.name)}</option>`).join('')).join('');
+  const splitTotal = () => st.split.reduce((s, l) => s + (evalAmount(l.amount) || 0), 0);
+  const splitHTML = () => `<div class="stack" id="split-lines">
+      <div class="card-head"><b>Split across categories</b></div>
+      ${st.split.map((l, i) => `<div class="row" style="flex-wrap:nowrap">
+        <select data-sl-cat="${i}" class="grow" aria-label="Category for line ${i + 1}">${splitOptions(l.cat)}</select>
+        <input data-sl-amt="${i}" data-calc inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(l.amount)}" aria-label="Amount for line ${i + 1}" style="max-width:120px">
+        ${st.split.length > 2 ? `<button type="button" class="btn small" data-sl-del="${i}" aria-label="Remove line ${i + 1}">✕</button>` : ''}
+      </div>`).join('')}
+      <div class="row between"><button type="button" class="btn small" data-sl-add>+ Add line</button><b>Total <span class="num" id="split-total">${money(splitTotal())}</span></b></div>
+    </div>`;
+  const lineCategory = (v) => (v?.startsWith('s:') ? { categoryId: db.get('categories', v.slice(2))?.parentId || null, subcategoryId: v.slice(2) } : v?.startsWith('c:') ? { categoryId: v.slice(2), subcategoryId: null } : { categoryId: null, subcategoryId: null });
 
   let focused = false;
   function draw() {
@@ -60,6 +78,7 @@ export async function entryScreen(root, ctx) {
         ${isT ? `<div class="seg"><button type="button" data-xfer="own" class="${mT ? '' : 'on'}">Between my accounts</button><button type="button" data-xfer="member" class="${mT ? 'on' : ''}">With ${esc(other.name)}</button></div>
         ${mT ? `<div class="seg"><button type="button" data-dir="out" class="${st.direction === 'in' ? '' : 'on'}">I paid ${esc(other.name)}</button><button type="button" data-dir="in" class="${st.direction === 'in' ? 'on' : ''}">${esc(other.name)} paid me</button></div>
         <p class="muted small">Record it once: the other person's balance goes up (or down, if they paid you) automatically. If you both record it (same amount, same or next day) it is counted once. It never counts as income or expense.</p>` : ''}` : ''}
+        ${last && !isT && !st.split && !st.amount ? `<button type="button" class="btn small" data-repeat style="align-self:flex-start" title="Fill this form like your last entry">↻ Repeat last: ${esc(lastLabel())}</button>` : ''}
         <div>
           <span class="lbl">Date</span>
           <div class="chips date-chips">
@@ -68,7 +87,8 @@ export async function entryScreen(root, ctx) {
             <label class="datebtn ${st.date !== todayStr() && st.date !== yesterday() ? 'on' : ''}">📅 ${st.date === todayStr() || st.date === yesterday() ? 'Pick date' : esc(dayLabel(st.date))}<input id="date" type="date" value="${esc(st.date)}" max="2100-12-31" aria-label="Pick a date"></label>
           </div>
         </div>
-        ${isT ? '' : `
+        ${isT || existing ? '' : `<button type="button" class="btn small" data-split style="align-self:flex-start">${st.split ? '← One category' : '✂ Split across categories'}</button>`}
+        ${isT ? '' : st.split ? splitHTML() : `
         <div>
           <div class="card-head"><b>Category</b>${picked || archivedPick ? '<span class="muted small">Tap it again to change</span>' : '<button type="button" class="btn small ghost" data-newcat>+ New</button>'}</div>
           <div class="cat-grid ${picked || archivedPick ? 'collapsed' : ''}">
@@ -86,18 +106,19 @@ export async function entryScreen(root, ctx) {
           ${isT && !mT ? `<div class="seg">${[[accounts[0], accounts[1]], [accounts[1], accounts[0]]].map(([f, to]) => `<button type="button" data-xdir="${esc(f.id)}|${esc(to.id)}" class="${st.accountId === f.id ? 'on' : ''}">${esc(f.name)} → ${esc(to.name)}</button>`).join('')}</div>`
             : `<div class="seg">${accounts.map((a) => `<button type="button" data-acc="${esc(a.id)}" class="${a.id === st.accountId ? 'on' : ''}">${esc(a.name)}</button>`).join('')}</div>`}
         </div>
-        <label class="field"><span>Amount (${esc(cfg.currency || 'INR')})</span>
+        ${st.split && !isT ? '' : `<label class="field"><span>Amount (${esc(cfg.currency || 'INR')})</span>
           <input id="amount" class="amount-input" inputmode="decimal" data-calc autocomplete="off" placeholder="0" value="${esc(st.amount)}">
-        </label>
+        </label>`}
         <label class="field"><span>Note</span><input id="note" maxlength="200" value="${esc(st.note)}" placeholder="What was it for?" list="note-list" autocomplete="off"></label>
         <datalist id="note-list">${noteOptions}</datalist>
-        ${existing || isT ? '' : `<label class="field"><span>Repeat</span>
+        ${existing || isT || st.split ? '' : `<label class="field"><span>Repeat</span>
           <select id="repeat"><option value="">Does not repeat</option>${FREQUENCIES.map(([v, l]) => `<option value="${v}" ${v === st.repeat ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`}
         <p id="err" class="danger-text small" role="alert"></p>
         <div class="row">
           <button class="btn primary grow" data-save>${existing ? 'Save changes' : 'Save'}</button>
           ${existing ? '' : '<button type="button" class="btn grow" data-again>Save &amp; add another</button>'}
         </div>
+        ${existing?.splitId ? '<p class="muted small">This entry is one part of a split bill. Edit or delete each part on its own.</p>' : ''}
         ${existing ? '<button type="button" class="btn danger" data-delete style="width:100%">Delete entry</button>' : ''}
       </form>`;
     bind();
@@ -109,10 +130,38 @@ export async function entryScreen(root, ctx) {
     if (g('#date')) st.date = g('#date').value;
     if (g('#repeat')) st.repeat = g('#repeat').value;
     if (g('#note')) st.note = g('#note').value;
+    if (st.split) {
+      $$('[data-sl-cat]', root).forEach((el) => { st.split[+el.dataset.slCat].cat = el.value; });
+      $$('[data-sl-amt]', root).forEach((el) => { st.split[+el.dataset.slAmt].amount = el.value; });
+    }
+  }
+
+  async function saveSplit(again) {
+    const err = $('#err', root);
+    const lines = st.split.map((l) => ({ ...lineCategory(l.cat), amount: Math.round((evalAmount(l.amount) || 0) * 100) / 100 }));
+    if (lines.some((l) => !l.categoryId)) { err.textContent = 'Choose a category for every line.'; return; }
+    if (lines.some((l) => !(l.amount > 0))) { err.textContent = 'Every line needs an amount greater than zero.'; return; }
+    if (!st.date) { err.textContent = 'Pick a date.'; return; }
+    const before = st.type === 'expense' ? budgets.snapshot() : null;
+    const splitId = uid();
+    const common = { type: st.type, date: st.date, note: st.note.trim(), accountId: st.accountId, paymentMode: db.get('accounts', st.accountId)?.type === 'cash' ? 'cash' : 'online', splitId };
+    await db.putMany('transactions', lines.map((l) => tx.make({ ...common, ...l }))); // all the parts in one write: never half a split
+    afterSave(again, `Saved in ${lines.length} parts`, before);
+  }
+
+  function afterSave(again, msg, before) {
+    const warn = before ? budgets.crossings(before)[0] : '';
+    toast(msg + (warn ? `. ${warn}` : ''), warn ? { timeout: 6000 } : {});
+    if (again) {
+      Object.assign(st, { amount: '', note: '', repeat: '', subcategoryId: null, split: st.split ? st.split.map(() => ({ cat: '', amount: '' })) : null });
+      draw();
+      window.scrollTo({ top: 0, behavior: 'smooth' }); // ready for the next category
+    } else (existing || ctx.params.get('date')) && history.length > 1 ? history.back() : ctx.go('transactions');
   }
 
   async function save(again) {
     sync();
+    if (st.split && st.type !== 'transfer') return saveSplit(again);
     const err = $('#err', root);
     const amount = Math.round(evalAmount(st.amount) * 100) / 100;
     if (!(amount > 0)) { err.textContent = 'Enter an amount greater than zero.'; $('#amount', root).focus(); return; }
@@ -135,20 +184,26 @@ export async function entryScreen(root, ctx) {
         await recurring.create(data, st.repeat, recurring.nextDate(st.date, st.repeat));
       }
     }
-    const warn = before ? budgets.crossings(before)[0] : '';
-    toast((existing ? 'Entry updated' : 'Saved') + (warn ? `. ${warn}` : ''), warn ? { timeout: 6000 } : {});
-    if (again) {
-      Object.assign(st, { amount: '', note: '', repeat: '', subcategoryId: null });
-      draw();
-      window.scrollTo({ top: 0, behavior: 'smooth' }); // ready for the next category
-    } else (existing || ctx.params.get('date')) && history.length > 1 ? history.back() : ctx.go('transactions');
+    afterSave(again, existing ? 'Entry updated' : 'Saved', before);
   }
 
   function bind() {
     root.onclick = async (e) => {
       const b = e.target.closest('button');
       if (!b) return;
-      if (b.dataset.type) { sync(); st.type = b.dataset.type; st.categoryId = null; st.subcategoryId = null; draw(); }
+      if (b.dataset.type) { sync(); st.type = b.dataset.type; st.categoryId = null; st.subcategoryId = null; if (st.split) st.split.forEach((l) => { l.cat = ''; }); draw(); }
+      else if ('repeat' in b.dataset) {
+        sync();
+        const acc = accounts.some((a) => a.id === last.accountId) ? last.accountId : st.accountId;
+        Object.assign(st, { type: last.type, categoryId: last.categoryId, subcategoryId: last.subcategoryId, accountId: acc, amount: String(last.amount), note: last.note || '' });
+        draw();
+        $('#amount', root)?.focus();
+      } else if ('split' in b.dataset) {
+        sync();
+        st.split = st.split ? null : [{ cat: st.subcategoryId ? `s:${st.subcategoryId}` : st.categoryId ? `c:${st.categoryId}` : '', amount: st.amount }, { cat: '', amount: '' }];
+        draw();
+      } else if ('slAdd' in b.dataset) { sync(); st.split.push({ cat: '', amount: '' }); draw(); }
+      else if (b.dataset.slDel) { sync(); st.split.splice(+b.dataset.slDel, 1); draw(); }
       else if (b.dataset.acc) { sync(); st.accountId = b.dataset.acc; draw(); }
       else if (b.dataset.xdir) { sync(); [st.accountId, st.toAccountId] = b.dataset.xdir.split('|'); draw(); }
       else if (b.dataset.date) { sync(); st.date = b.dataset.date; draw(); }
@@ -174,6 +229,11 @@ export async function entryScreen(root, ctx) {
       }
     };
     $('#f', root).onsubmit = (e) => { e.preventDefault(); save(false); };
+    root.oninput = (e) => {
+      if (!st.split || !e.target.matches('[data-sl-amt]')) return;
+      st.split[+e.target.dataset.slAmt].amount = e.target.value;
+      $('#split-total', root).textContent = money(splitTotal());
+    };
     const dateIn = $('#date', root);
     if (dateIn) dateIn.onclick = () => { try { dateIn.showPicker?.(); } catch { /* ignore */ } };
     if (dateIn) dateIn.onchange = () => { sync(); if (st.date) draw(); };

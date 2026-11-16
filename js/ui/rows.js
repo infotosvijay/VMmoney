@@ -53,7 +53,7 @@ export function txRow(t, { showMember = false, as = null } = {}) {
   if (t.note) parts.push(t.note);
   const sign = famX ? (wholeFamily ? '' : incoming ? '+' : '−') : t.type === 'income' ? '+' : t.type === 'expense' ? '−' : '';
   const amountClass = famX ? (wholeFamily ? 'transfer' : incoming ? 'income' : 'expense') : t.type;
-  const inner = `<span class="avatar">${ico}${payIcon(t)}</span><span class="main"><span class="title">${esc(title)}${t.recurringId ? ' 🔁' : ''}</span><span class="sub">${esc(parts.join(' · ') || tx.accountName(t.accountId))}</span></span><span class="num ${amountClass}">${sign}${money(t.amount)}</span>`;
+  const inner = `<span class="avatar">${ico}${payIcon(t)}</span><span class="main"><span class="title">${esc(title)}${t.recurringId ? ' 🔁' : ''}${t.splitId ? ' <span title="Part of a split entry" aria-label="split">✂</span>' : ''}</span><span class="sub">${esc(parts.join(' · ') || tx.accountName(t.accountId))}</span></span><span class="num ${amountClass}">${sign}${money(t.amount)}</span>`;
   return tx.canEdit(t)
     ? `<a class="list-item" href="#/add?id=${esc(t.id)}">${inner}</a>`
     : `<div class="list-item">${inner}</div>`;
