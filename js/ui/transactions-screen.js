@@ -50,7 +50,7 @@ export async function transactionsScreen(root, ctx) {
     if (hub) {
       const dir = sortState.dir;
       const keyFn = { date: (t) => t.date, amount: (t) => t.amount, member: (t) => tx.memberName(t.ownerId), category: (t) => cats.pathLabel(t) }[sortState.key];
-      list = [...list].sort((a, b) => (keyFn(a) > keyFn(b) ? dir : keyFn(a) < keyFn(b) ? -dir : 0));
+      list = list.map((t) => ({ t, k: keyFn(t) })).sort((a, b) => (a.k > b.k ? dir : a.k < b.k ? -dir : 0)).map((x) => x.t); // key looked up once per row, not on every comparison
     }
     page = list.slice(0, shown);
   };
@@ -214,7 +214,7 @@ function bulkRecategorize(ids, ctx) {
   };
   form.onsubmit = async (e) => {
     e.preventDefault();
-    for (const t of rows) await tx.update(t.id, { categoryId: form.cat.value, subcategoryId: form.sub.value || null });
+    await tx.updateMany(rows.map((t) => t.id), { categoryId: form.cat.value, subcategoryId: form.sub.value || null });
     s.close();
     toast(`${rows.length} entries updated`);
     ctx.refresh();

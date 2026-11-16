@@ -55,8 +55,10 @@ export function byMember(list) {
   return [...map.values()].sort((a, b) => b.expense - a.expense);
 }
 
-const csvCell = (v) => {
-  const s = String(v ?? '');
+/** Text starting with = + - @ would run as a formula when the CSV is opened in Excel, so it is made plain text. */
+export const csvCell = (v) => {
+  let s = String(v ?? '');
+  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 

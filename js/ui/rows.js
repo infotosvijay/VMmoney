@@ -60,12 +60,15 @@ export function txRow(t, { showMember = false, as = null } = {}) {
 }
 
 export function groupedList(list, opts) {
+  // one pass: each day's net (transfers excluded) is added up as the rows go by, instead of re-scanning the list per day
+  const net = new Map();
+  for (const x of list) if (x.type !== 'transfer') net.set(x.date, (net.get(x.date) || 0) + (x.type === 'income' ? x.amount : -x.amount));
   let html = '';
   let day = '';
   for (const t of list) {
     if (t.date !== day) {
       day = t.date;
-      const dayTotal = list.filter((x) => x.date === day && x.type !== 'transfer').reduce((s, x) => s + (x.type === 'income' ? x.amount : -x.amount), 0);
+      const dayTotal = net.get(day) || 0;
       html += `${html ? '</div>' : ''}<a class="day-head" href="#/add?date=${esc(day)}" title="Add an entry on this date"><span>${esc(dayLabel(day))}</span><span class="row" style="gap:10px"><span class="num">${dayTotal >= 0 ? '+' : '−'}${money(Math.abs(dayTotal))}</span><span class="day-add" aria-label="Add entry on this date">＋</span></span></a><div class="card list" style="padding:0 12px;margin-bottom:6px">`;
     }
     html += txRow(t, opts);
