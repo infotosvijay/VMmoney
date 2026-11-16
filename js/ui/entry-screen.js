@@ -6,6 +6,7 @@ import { esc, otherMember, localDate, todayStr, dayLabel, FREQUENCIES } from '..
 import * as cats from '../categories.js';
 import * as tx from '../transactions.js';
 import * as recurring from '../recurring.js';
+import * as budgets from '../budgets.js';
 import { $, toast, confirmDialog, promptDialog, empty, evalAmount } from './components.js';
 
 const yesterday = () => { const d = new Date(); d.setDate(d.getDate() - 1); return localDate(d); };
@@ -126,6 +127,7 @@ export async function entryScreen(root, ctx) {
       toMemberId: st.type === 'transfer' && st.xfer === 'member' ? otherMember(cfg.memberId).id : null,
       direction: st.type === 'transfer' && st.xfer === 'member' ? st.direction : null,
     };
+    const before = data.type === 'expense' ? budgets.snapshot() : null;
     if (existing) await tx.update(existing.id, data);
     else {
       await tx.add(data);
@@ -133,7 +135,8 @@ export async function entryScreen(root, ctx) {
         await recurring.create(data, st.repeat, recurring.nextDate(st.date, st.repeat));
       }
     }
-    toast(existing ? 'Entry updated' : 'Saved');
+    const warn = before ? budgets.crossings(before)[0] : '';
+    toast((existing ? 'Entry updated' : 'Saved') + (warn ? `. ${warn}` : ''), warn ? { timeout: 6000 } : {});
     if (again) {
       Object.assign(st, { amount: '', note: '', repeat: '', subcategoryId: null });
       draw();

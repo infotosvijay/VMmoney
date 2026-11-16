@@ -32,6 +32,32 @@ export async function create(template, frequency, firstDate) {
   return rec;
 }
 export const setActive = (id, active) => db.update('recurring', id, { active });
+
+/** True when the entry has run past its end date (nothing more will be created). */
+export const hasEnded = (r) => !!r.endDate && r.nextDate > r.endDate;
+
+const anchorOf = (r) => r.anchorDay || Number(r.template?.date?.slice(8, 10)) || undefined;
+
+/** Skip the next occurrence: no entry is created for it, and the schedule moves on. */
+export async function skipNext(id) {
+  const r = db.get('recurring', id);
+  const next = nextDate(r.nextDate, r.frequency, anchorOf(r));
+  return db.update('recurring', id, { nextDate: next, ...(r.endDate && next > r.endDate ? { active: false } : {}) });
+}
+
+/**
+ * Change a recurring entry. patch may hold: amount, note, categoryId, subcategoryId, frequency, nextDate, endDate ('' = none).
+ * Entries already created are not touched. The day of the month follows the new next date.
+ */
+export async function edit(id, patch) {
+  const r = db.get('recurring', id);
+  const template = { ...r.template };
+  for (const k of ['amount', 'note', 'categoryId', 'subcategoryId']) if (k in patch) template[k] = patch[k];
+  const frequency = patch.frequency || r.frequency;
+  const next = patch.nextDate || r.nextDate;
+  const endDate = 'endDate' in patch ? patch.endDate || null : r.endDate || null;
+  return db.update('recurring', id, { template, frequency, nextDate: next, endDate, anchorDay: Number(next.slice(8, 10)) || undefined, active: endDate && next > endDate ? false : hasEnded(r) ? true : r.active });
+}
 export const remove = (id) => db.update('recurring', id, { deleted: true });
 
 /**
@@ -43,18 +69,19 @@ export async function runDue() {
   const today = todayStr();
   let created = 0;
   for (const r of list().filter((r) => r.active)) {
-    const anchor = r.anchorDay || Number(r.template?.date?.slice(8, 10)) || undefined;
+    const anchor = anchorOf(r);
+    const end = r.endDate || '';
     const fresh = [];
     let next = r.nextDate;
     let guard = 0;
-    while (next <= today && guard++ < 120) {
+    while (next <= today && (!end || next <= end) && guard++ < 120) {
       const id = `rec-${r.id}-${next}`;
       if (!db.get('transactions', id)) fresh.push(tx.make({ ...r.template, id, date: next, recurringId: r.id }));
       next = nextDate(next, r.frequency, anchor);
     }
     await db.putMany('transactions', fresh);
     created += fresh.length;
-    if (next !== r.nextDate) await db.update('recurring', r.id, { nextDate: next });
+    if (next !== r.nextDate) await db.update('recurring', r.id, { nextDate: next, ...(end && next > end ? { active: false } : {}) }); // past its end date: stop
   }
   return created;
 }
