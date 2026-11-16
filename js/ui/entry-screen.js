@@ -1,0 +1,180 @@
+// The add / edit entry form.
+
+import * as db from '../db.js';
+import { cfg } from '../db.js';
+import { esc, otherMember, localDate, todayStr, dayLabel, FREQUENCIES } from '../models.js';
+import * as cats from '../categories.js';
+import * as tx from '../transactions.js';
+import * as recurring from '../recurring.js';
+import { $, toast, confirmDialog, promptDialog, empty, evalAmount } from './components.js';
+
+const yesterday = () => { const d = new Date(); d.setDate(d.getDate() - 1); return localDate(d); };
+
+export async function entryScreen(root, ctx) {
+  const id = ctx.params.get('id');
+  const existing = id ? db.get('transactions', id) : null;
+  if (id && (!existing || existing.deleted)) { root.innerHTML = empty('That entry no longer exists.'); return; }
+  if (existing && !tx.canEdit(existing)) { root.innerHTML = empty('You can only edit your own entries.'); return; }
+
+  const accounts = tx.formAccounts(existing?.accountId);
+  const st = existing
+    ? { ...existing, amount: String(existing.amount), repeat: '', xfer: existing.toMemberId ? 'member' : 'own', direction: existing.direction || 'out' }
+    : {
+        type: ctx.params.get('type') || 'expense', amount: '', date: /^\d{4}-\d{2}-\d{2}$/.test(ctx.params.get('date') || '') ? ctx.params.get('date') : todayStr(), categoryId: null, subcategoryId: null,
+        accountId: accounts[0]?.id || null, toAccountId: null,
+        note: '', repeat: '', xfer: 'own', direction: 'out',
+      };
+
+  // earlier notes for the browser's autofill on the Note field, most used first
+  const noteCounts = new Map();
+  for (const t of db.live('transactions')) {
+    const n = (t.note || '').trim();
+    if (!n) continue;
+    const k = n.toLowerCase();
+    const cur = noteCounts.get(k);
+    noteCounts.set(k, { text: cur?.text || n, count: (cur?.count || 0) + 1 });
+  }
+  const noteOptions = [...noteCounts.values()].sort((a, b) => b.count - a.count).slice(0, 500)
+    .map((x) => `<option value="${esc(x.text)}"></option>`).join('');
+
+  let focused = false;
+  function draw() {
+    const isT = st.type === 'transfer';
+    if (isT && st.xfer !== 'member' && accounts.length >= 2 && (!st.toAccountId || st.toAccountId === st.accountId)) {
+      st.toAccountId = (accounts.find((a) => a.id !== st.accountId) || accounts[1]).id;
+    }
+    const other = otherMember(cfg.memberId);
+    const mT = isT && st.xfer === 'member';
+    const tree = isT ? [] : cats.tree(st.type, { includeArchived: false });
+    const picked = tree.find((x) => x.cat.id === st.categoryId);
+    // an archived category on an old entry should still show as selected
+    const archivedPick = existing && st.categoryId && !picked ? cats.get(st.categoryId) : null;
+    const subPicked = picked?.subs.find((x) => x.id === st.subcategoryId);
+    const archivedSub = existing && picked && st.subcategoryId && !subPicked ? cats.get(st.subcategoryId) : null;
+    root.innerHTML = `
+      <form id="f" class="stack" novalidate>
+        <div class="seg" role="tablist">
+          ${['expense', 'income', 'transfer'].map((t) => `<button type="button" data-type="${t}" class="${st.type === t ? 'on' : ''} ${t}-t">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}
+        </div>
+        ${isT ? `<div class="seg"><button type="button" data-xfer="own" class="${mT ? '' : 'on'}">Between my accounts</button><button type="button" data-xfer="member" class="${mT ? 'on' : ''}">With ${esc(other.name)}</button></div>
+        ${mT ? `<div class="seg"><button type="button" data-dir="out" class="${st.direction === 'in' ? '' : 'on'}">I paid ${esc(other.name)}</button><button type="button" data-dir="in" class="${st.direction === 'in' ? 'on' : ''}">${esc(other.name)} paid me</button></div>
+        <p class="muted small">Record it once: the other person's balance goes up (or down, if they paid you) automatically. If you both record it (same amount, same or next day) it is counted once. It never counts as income or expense.</p>` : ''}` : ''}
+        <div>
+          <span class="lbl">Date</span>
+          <div class="chips date-chips">
+            <button type="button" data-date="${esc(todayStr())}" class="${st.date === todayStr() ? 'on' : ''}">Today</button>
+            <button type="button" data-date="${esc(yesterday())}" class="${st.date === yesterday() ? 'on' : ''}">Yesterday</button>
+            <label class="datebtn ${st.date !== todayStr() && st.date !== yesterday() ? 'on' : ''}">📅 ${st.date === todayStr() || st.date === yesterday() ? 'Pick date' : esc(dayLabel(st.date))}<input id="date" type="date" value="${esc(st.date)}" max="2100-12-31" aria-label="Pick a date"></label>
+          </div>
+        </div>
+        ${isT ? '' : `
+        <div>
+          <div class="card-head"><b>Category</b>${picked || archivedPick ? '<span class="muted small">Tap it again to change</span>' : '<button type="button" class="btn small ghost" data-newcat>+ New</button>'}</div>
+          <div class="cat-grid ${picked || archivedPick ? 'collapsed' : ''}">
+            ${archivedPick ? `<button type="button" class="cat-tile on" disabled><span class="e">${esc(archivedPick.icon)}</span>${esc(archivedPick.name)} (archived)</button>` : ''}
+            ${tree.filter(({ cat }) => !picked || cat.id === st.categoryId).map(({ cat }) => `<button type="button" class="cat-tile ${cat.id === st.categoryId ? 'on' : ''}" data-cat="${esc(cat.id)}"><span class="e">${esc(cat.icon)}</span>${esc(cat.name)}</button>`).join('')}
+          </div>
+        </div>
+        ${picked ? `<div><div class="card-head"><b>${esc(picked.cat.name)}: subcategory <span class="muted small">(optional)</span></b>${subPicked || archivedSub ? '<span class="muted small">Tap it again to change</span>' : '<button type="button" class="btn small ghost" data-newsub>+ New</button>'}</div>
+          ${picked.subs.length || archivedSub ? `<div class="cat-grid ${subPicked || archivedSub ? 'collapsed' : ''}">
+            ${archivedSub ? `<button type="button" class="cat-tile on" disabled><span class="e">${esc(cats.icon(archivedSub))}</span>${esc(archivedSub.name)} (archived)</button>` : ''}
+            ${picked.subs.filter((s) => !subPicked || s.id === st.subcategoryId).map((s) => `<button type="button" class="cat-tile ${s.id === st.subcategoryId ? 'on' : ''}" data-sub="${esc(s.id)}"><span class="e">${esc(cats.icon(s))}</span>${esc(s.name)}</button>`).join('')}
+          </div>` : '<span class="muted small">No subcategories yet.</span>'}</div>` : ''}`}
+        <div>
+          <span class="lbl">${mT ? (st.direction === 'in' ? 'Received into' : 'Paid from') : isT ? 'Move money' : st.type === 'income' ? 'Received into' : 'Paid from'}</span>
+          ${isT && !mT ? `<div class="seg">${[[accounts[0], accounts[1]], [accounts[1], accounts[0]]].map(([f, to]) => `<button type="button" data-xdir="${esc(f.id)}|${esc(to.id)}" class="${st.accountId === f.id ? 'on' : ''}">${esc(f.name)} → ${esc(to.name)}</button>`).join('')}</div>`
+            : `<div class="seg">${accounts.map((a) => `<button type="button" data-acc="${esc(a.id)}" class="${a.id === st.accountId ? 'on' : ''}">${esc(a.name)}</button>`).join('')}</div>`}
+        </div>
+        <label class="field"><span>Amount (${esc(cfg.currency || 'INR')})</span>
+          <input id="amount" class="amount-input" inputmode="decimal" data-calc autocomplete="off" placeholder="0" value="${esc(st.amount)}">
+        </label>
+        <label class="field"><span>Note</span><input id="note" maxlength="200" value="${esc(st.note)}" placeholder="What was it for?" list="note-list" autocomplete="off"></label>
+        <datalist id="note-list">${noteOptions}</datalist>
+        ${existing || isT ? '' : `<label class="field"><span>Repeat</span>
+          <select id="repeat"><option value="">Does not repeat</option>${FREQUENCIES.map(([v, l]) => `<option value="${v}" ${v === st.repeat ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`}
+        <p id="err" class="danger-text small" role="alert"></p>
+        <div class="row">
+          <button class="btn primary grow" data-save>${existing ? 'Save changes' : 'Save'}</button>
+          ${existing ? '' : '<button type="button" class="btn grow" data-again>Save &amp; add another</button>'}
+        </div>
+        ${existing ? '<button type="button" class="btn danger" data-delete style="width:100%">Delete entry</button>' : ''}
+      </form>`;
+    bind();
+  }
+
+  function sync() {
+    const g = (s) => $(s, root);
+    if (g('#amount')) st.amount = g('#amount').value;
+    if (g('#date')) st.date = g('#date').value;
+    if (g('#repeat')) st.repeat = g('#repeat').value;
+    if (g('#note')) st.note = g('#note').value;
+  }
+
+  async function save(again) {
+    sync();
+    const err = $('#err', root);
+    const amount = Math.round(evalAmount(st.amount) * 100) / 100;
+    if (!(amount > 0)) { err.textContent = 'Enter an amount greater than zero.'; $('#amount', root).focus(); return; }
+    if (!st.date) { err.textContent = 'Pick a date.'; return; }
+    if (st.type === 'transfer') {
+      if (!st.accountId || (st.xfer !== 'member' && !st.toAccountId)) { err.textContent = st.xfer === 'member' ? 'Choose your account.' : 'Choose both accounts for a transfer.'; return; }
+    } else if (!st.categoryId) { err.textContent = 'Choose a category.'; return; }
+    const data = {
+      type: st.type, amount, date: st.date, note: st.note.trim(), paymentMode: db.get('accounts', st.accountId)?.type === 'cash' ? 'cash' : 'online',
+      categoryId: st.type === 'transfer' ? null : st.categoryId, subcategoryId: st.type === 'transfer' ? null : st.subcategoryId,
+      accountId: st.accountId, toAccountId: st.type === 'transfer' && st.xfer !== 'member' ? st.toAccountId : null,
+      toMemberId: st.type === 'transfer' && st.xfer === 'member' ? otherMember(cfg.memberId).id : null,
+      direction: st.type === 'transfer' && st.xfer === 'member' ? st.direction : null,
+    };
+    if (existing) await tx.update(existing.id, data);
+    else {
+      await tx.add(data);
+      if (st.repeat) {
+        await recurring.create(data, st.repeat, recurring.nextDate(st.date, st.repeat));
+      }
+    }
+    toast(existing ? 'Entry updated' : 'Saved');
+    if (again) {
+      Object.assign(st, { amount: '', note: '', repeat: '', subcategoryId: null });
+      draw();
+      window.scrollTo({ top: 0, behavior: 'smooth' }); // ready for the next category
+    } else (existing || ctx.params.get('date')) && history.length > 1 ? history.back() : ctx.go('transactions');
+  }
+
+  function bind() {
+    root.onclick = async (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.type) { sync(); st.type = b.dataset.type; st.categoryId = null; st.subcategoryId = null; draw(); }
+      else if (b.dataset.acc) { sync(); st.accountId = b.dataset.acc; draw(); }
+      else if (b.dataset.xdir) { sync(); [st.accountId, st.toAccountId] = b.dataset.xdir.split('|'); draw(); }
+      else if (b.dataset.date) { sync(); st.date = b.dataset.date; draw(); }
+      else if (b.dataset.xfer) { sync(); st.xfer = b.dataset.xfer; draw(); }
+      else if (b.dataset.dir) { sync(); st.direction = b.dataset.dir; draw(); }
+      else if (b.dataset.cat) { sync(); const same = st.categoryId === b.dataset.cat; st.categoryId = same ? null : b.dataset.cat; st.subcategoryId = null; draw(); }
+      else if (b.dataset.sub) { sync(); st.subcategoryId = st.subcategoryId === b.dataset.sub ? null : b.dataset.sub; draw(); }
+      else if ('newcat' in b.dataset) {
+        sync();
+        const name = await promptDialog({ title: `New ${st.type} category`, label: 'Category name' });
+        if (name?.trim()) { const c = await cats.create({ name, type: st.type }); st.categoryId = c.id; st.subcategoryId = null; draw(); }
+      } else if ('newsub' in b.dataset) {
+        sync();
+        const name = await promptDialog({ title: `New subcategory in ${cats.name(st.categoryId)}`, label: 'Subcategory name' });
+        if (name?.trim()) { const c = await cats.create({ name, type: st.type, parentId: st.categoryId }); st.subcategoryId = c.id; draw(); }
+      } else if ('again' in b.dataset) save(true);
+      else if ('delete' in b.dataset) {
+        if (await confirmDialog('Delete this entry? It will also be removed from the Hub at your next sync.', { okText: 'Delete', danger: true })) {
+          await tx.remove(existing.id);
+          toast('Entry deleted');
+          history.length > 1 ? history.back() : ctx.go('transactions');
+        }
+      }
+    };
+    $('#f', root).onsubmit = (e) => { e.preventDefault(); save(false); };
+    const dateIn = $('#date', root);
+    if (dateIn) dateIn.onclick = () => { try { dateIn.showPicker?.(); } catch { /* ignore */ } };
+    if (dateIn) dateIn.onchange = () => { sync(); if (st.date) draw(); };
+  }
+
+  draw();
+}
