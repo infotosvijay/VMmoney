@@ -342,7 +342,13 @@ export function installKeypad() {
     if (hasMath(el.value) && !Number.isNaN(v)) { el.value = roundAmt(v); el.dispatchEvent(new Event('input', { bubbles: true })); }
   };
   // The phone's Back closes the pad first (one extra history entry while it is open) instead of leaving the screen.
+  // The entry is only added during a tap: Chrome's Back button skips a screen that added an entry without one,
+  // which would leave the screen instead of closing the pad. Opened from code with no tap, the first key adds it.
   let pushed = false;
+  const trapBack = () => {
+    if (pushed || (navigator.userActivation && !navigator.userActivation.isActive)) return;
+    try { history.pushState({ ...history.state, kpad: 1 }, '', location.href); pushed = true; } catch { /* no history: fine */ }
+  };
   const hide = (navigating = false) => {
     pad.hidden = true;
     document.body.classList.remove('kpad-open');
@@ -353,9 +359,7 @@ export function installKeypad() {
     }
   };
   const show = (el) => {
-    if (!pushed) {
-      try { history.pushState({ ...history.state, kpad: 1 }, '', location.href); pushed = true; } catch { /* no history: fine */ }
-    }
+    trapBack();
     cur = el;
     (el.closest('dialog') || document.body).appendChild(pad);
     pad.hidden = false;
@@ -379,6 +383,7 @@ export function installKeypad() {
     const k = e.target.closest('[data-kp]')?.dataset.kp;
     if (!k || !cur) return;
     if (!cur.isConnected) return hide();
+    trapBack();
     try { navigator.vibrate?.(8); } catch { /* no vibration: fine */ }
     if (k === 'done') { settle(cur); cur.blur(); return; }
     if (k === '=') settle(cur);
