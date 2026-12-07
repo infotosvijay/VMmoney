@@ -3,13 +3,12 @@
 
 import { localDate, monthRange } from './models.js';
 
-/** The filter fields a saved filter remembers. The month and the Mine / Family tab are not part of it. */
-export const SAVED_KEYS = ['q', 't', 'c', 'a', 'u', 'min', 'max', 'df', 'dt'];
-
+/** Every filter an Entries link can carry. On screen there is only the search box and the date (v1.27);
+ * type, category, account, member and amount still arrive from links (Summary, Reports, Goals) and show as removable chips. */
 export const BLANK = { q: '', t: '', c: '', a: '', u: '', min: '', max: '', df: '', dt: '' };
 
 export const PRESETS = [['today', 'Today'], ['yesterday', 'Yesterday'], ['week', 'This week']];
-// 'last30' still works in presetRange for links and saved filters made before it left the screen
+// 'last30' still works in presetRange for old links made before it left the screen
 
 const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
 const shift = (d, days) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate() + days); return localDate(x); };
@@ -70,13 +69,3 @@ export function filterChips(f, names, { money = String } = {}) {
   }
   return chips;
 }
-
-/** Saved filters live on this device: [{ id, name, f }]. Saving under an existing name replaces it. */
-export function withSaved(list, name, f) {
-  const keep = Object.fromEntries(SAVED_KEYS.map((k) => [k, f[k] || '']));
-  const clean = name.trim().slice(0, 40);
-  const next = (list || []).filter((s) => s.name.toLowerCase() !== clean.toLowerCase());
-  next.push({ id: clean.toLowerCase(), name: clean, f: keep });
-  return next.sort((a, b) => a.name.localeCompare(b.name));
-}
-export const withoutSaved = (list, id) => (list || []).filter((s) => s.id !== id);
