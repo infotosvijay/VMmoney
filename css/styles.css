@@ -393,9 +393,10 @@ html, body { overscroll-behavior-x: none; }
 #view.swipeable { min-height: 60vh; touch-action: pan-y pinch-zoom; }
 @keyframes slideFromRight { from { opacity: .35; transform: translateX(32px); } to { opacity: 1; transform: none; } }
 @keyframes slideFromLeft { from { opacity: .35; transform: translateX(-32px); } to { opacity: 1; transform: none; } }
-#view.slide-left { animation: slideFromRight .22s ease-out; }
-#view.slide-right { animation: slideFromLeft .22s ease-out; }
-@media (prefers-reduced-motion: reduce) { #view.slide-left, #view.slide-right { animation: none; } }
+/* the page content slides; the bottom bar and round buttons (.thumb, position: fixed) stay where they are */
+#view.slide-left > :not(.thumb) { animation: slideFromRight .22s ease-out; }
+#view.slide-right > :not(.thumb) { animation: slideFromLeft .22s ease-out; }
+@media (prefers-reduced-motion: reduce) { #view.slide-left > *, #view.slide-right > * { animation: none; } }
 
 /* Live sync pairing: QR code (always black on white so it scans in dark mode) and camera scanner */
 .qr { background: #fff; padding: 10px; border-radius: 12px; width: min(240px, 70vw); margin: 0 auto; line-height: 0; }
@@ -587,3 +588,148 @@ a.tile:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 /* Budget and goal forms (same parts as Add entry) */
 .field.invalid input { border-color: var(--danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 25%, transparent); }
 .goal-src { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+/* ================= v1.27 Thumb-zone controls ================= */
+/* Switchers sit at the bottom, within thumb reach: a glossy bar just above the tab bar (Entries: whose entries
+   + ‹ month ›; Summary: ‹ month ›; Balances: its tabs). On Entries a round button shows / hides the bar and a
+   round Filter button sits beside it. On a wide screen (sidebar, no tab bar) the bar sits at the top of the page. */
+:root {
+  --gloss-top: rgba(255, 255, 255, .74); --gloss-mid: rgba(255, 255, 255, .36); --gloss-bot: rgba(255, 255, 255, .52);
+  --sheen: rgba(255, 255, 255, .65); --spec: rgba(255, 255, 255, .95);
+  --dock-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 8px);
+}
+:root[data-theme="dark"] { --gloss-top: rgba(255, 255, 255, .20); --gloss-mid: rgba(255, 255, 255, .05); --gloss-bot: rgba(255, 255, 255, .10); --sheen: rgba(255, 255, 255, .16); --spec: rgba(255, 255, 255, .32); }
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="auto"] { --gloss-top: rgba(255, 255, 255, .20); --gloss-mid: rgba(255, 255, 255, .05); --gloss-bot: rgba(255, 255, 255, .10); --sheen: rgba(255, 255, 255, .16); --spec: rgba(255, 255, 255, .32); }
+}
+
+/* the bar */
+.dock {
+  position: fixed; z-index: 6; left: calc(8px + env(safe-area-inset-left)); right: calc(8px + env(safe-area-inset-right));
+  bottom: var(--dock-bottom); max-width: 520px; margin: 0 auto;
+  display: flex; align-items: center; gap: 6px; padding: 5px; border-radius: 20px;
+}
+.glossy {
+  background: linear-gradient(180deg, var(--gloss-top) 0%, var(--gloss-mid) 52%, var(--gloss-bot) 100%);
+  border: 1px solid var(--spec);
+  -webkit-backdrop-filter: blur(24px) saturate(200%); backdrop-filter: blur(24px) saturate(200%);
+  box-shadow: inset 0 1px 0 var(--spec), inset 0 -1px 1px var(--sheen), 0 12px 32px rgba(0, 0, 0, .22);
+}
+/* the shine: a soft highlight on the top half, like light on curved glass */
+.dock.glossy::before {
+  content: ''; position: absolute; left: 10px; right: 10px; top: 1px; height: 48%; pointer-events: none;
+  border-radius: 16px 16px 50% 50% / 16px 16px 10px 10px; background: linear-gradient(180deg, var(--sheen), transparent);
+}
+.dock > * { position: relative; }
+.dock > .seg { flex: 1; }
+.dock .who-seg.icons { flex: none; }
+.who-seg.icons button { flex: none; width: 44px; min-height: 44px; padding: 0; display: grid; place-items: center; }
+.who-seg.icons button svg.i { width: 24px; height: 24px; stroke-width: 1.8; }
+.who-seg.icons button.on { color: var(--brand); }
+.dock .mrow { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.dock.solo .mrow { margin: 0 auto; }
+.dock .mrow.wide { flex: 1; justify-content: space-between; margin: 0; }
+.dock .mrow .btn.icon { border-color: transparent; background: none; }
+/* ‹ [Dec 2026] ›: fixed width, so the arrows stay put whatever the month */
+.mtoggle {
+  width: 84px; flex: none; min-height: 40px; border-radius: 12px; border: 1px solid var(--glass-border); background: var(--field);
+  font-weight: 650; font-size: var(--fs-md); white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.mtoggle[aria-pressed="true"] { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
+
+/* Entries: the bar hides behind the round button (remembered on this device) */
+#tx-dock { transition: opacity .18s ease, transform .22s cubic-bezier(.2, .8, .2, 1), visibility 0s; }
+.thumb:not(.open) > .dock {
+  opacity: 0; transform: translateY(14px) scale(.97); visibility: hidden; pointer-events: none;
+  transition: opacity .15s ease, transform .2s ease, visibility 0s linear .2s;
+}
+
+/* the round buttons: Filter (right) and the bar switch beside it */
+.thumb { --b: calc(var(--nav-h) + env(safe-area-inset-bottom) + 16px); }
+.thumb.open { --b: calc(var(--dock-bottom) + 76px); }
+.orb {
+  position: fixed; z-index: 6; bottom: var(--b); width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center;
+  color: var(--text); border: 1px solid var(--spec);
+  background: linear-gradient(180deg, var(--gloss-top) 0%, var(--gloss-mid) 52%, var(--gloss-bot) 100%);
+  -webkit-backdrop-filter: blur(24px) saturate(200%); backdrop-filter: blur(24px) saturate(200%);
+  box-shadow: inset 0 1px 0 var(--spec), inset 0 -1px 1px var(--sheen), 0 10px 26px rgba(0, 0, 0, .24);
+  transition: bottom .22s cubic-bezier(.2, .8, .2, 1), transform .15s ease;
+}
+.orb::before {
+  content: ''; position: absolute; left: 9px; right: 9px; top: 2px; height: 46%; pointer-events: none;
+  border-radius: 50% 50% 45% 45% / 60% 60% 40% 40%; background: linear-gradient(180deg, var(--sheen), transparent);
+}
+.orb > * { position: relative; }
+.orb:active { transform: scale(.94); }
+.orb svg.i { width: 24px; height: 24px; }
+.orb.filter { right: calc(16px + env(safe-area-inset-right)); }
+.orb.scope { right: calc(84px + env(safe-area-inset-right)); }
+.orb .badge {
+  position: absolute; top: -3px; right: -3px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 99px;
+  background: var(--brand); color: var(--brand-ink); font-size: 12px; font-weight: 700; display: grid; place-items: center; border: 2px solid var(--bg);
+}
+.orb .badge:empty { display: none; }
+/* the bar switch shows whose entries (icon) and which month (tag) are on, so nothing is lost while the bar is hidden */
+.orb .tag {
+  position: absolute; left: 50%; bottom: -7px; transform: translateX(-50%); padding: 1px 7px; border-radius: 99px; white-space: nowrap;
+  background: var(--text); color: var(--bg); font-size: 12px; font-weight: 700; line-height: 16px;
+}
+.orb.scope[aria-expanded="true"] { color: var(--brand); border-color: var(--brand); }
+.orb.scope[aria-expanded="true"] .tag { display: none; }
+
+@media (hover: hover) and (pointer: fine) {
+  .orb:hover { filter: brightness(1.06); border-color: color-mix(in srgb, var(--brand) 45%, var(--spec)); }
+  .mtoggle:hover { border-color: color-mix(in srgb, var(--brand) 50%, var(--glass-border)); }
+}
+/* keyboard focus scrolls rows clear of the fixed bar and buttons */
+@media (max-width: 899.98px) { html { scroll-padding-bottom: calc(var(--dock-bottom) + 150px); } }
+
+/* room at the end of the page, so the last row scrolls clear of the bar and buttons */
+.thumb-space { height: 76px; }
+#tx-thumb ~ .thumb-space { height: 80px; }
+#tx-thumb.open ~ .thumb-space { height: 150px; }
+/* toasts (Undo) rise above the bar while it is shown */
+body:has(.thumb.open > .dock) #toasts { bottom: calc(var(--dock-bottom) + 72px); }
+
+/* the filter sheet: one search box and the date */
+.fsheet .search-field { position: relative; display: block; }
+.fsheet .search-field svg.i { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+.fsheet .search-field input { width: 100%; min-height: 48px; padding-left: 44px; font-size: 16px; }
+.fsheet .flabel { font-size: var(--fs-sm); color: var(--muted); font-weight: 650; margin: 4px 2px 8px; }
+.fsheet-foot { flex-wrap: nowrap; margin-top: 6px; }
+.fsheet-foot .btn { min-height: 48px; }
+
+/* glossy top bar (phone; on a wide screen the top bar stays clear) */
+@media (max-width: 899.98px) {
+  #topbar {
+    background: linear-gradient(180deg, var(--gloss-top) 0%, var(--gloss-mid) 70%, var(--gloss-bot) 100%);
+    border-bottom: 1px solid var(--spec);
+    -webkit-backdrop-filter: blur(24px) saturate(200%); backdrop-filter: blur(24px) saturate(200%);
+    box-shadow: inset 0 -1px 1px var(--sheen), 0 6px 20px rgba(0, 0, 0, .10);
+  }
+  #topbar::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 55%; pointer-events: none; background: linear-gradient(180deg, var(--sheen), transparent); }
+  #topbar > * { position: relative; }
+}
+
+/* wide screen: the bar sits at the top of the page, always shown; Filter is a round button beside it */
+@media (min-width: 900px) {
+  .thumb { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .thumb > .dock, .thumb:not(.open) > .dock { position: relative; left: auto; right: auto; bottom: auto; flex: 1; max-width: none; margin: 0; opacity: 1; transform: none; visibility: visible; pointer-events: auto; }
+  .orb { position: relative; bottom: auto; right: auto; flex: none; }
+  .orb.scope { display: none; }
+  .thumb-space, #tx-thumb ~ .thumb-space, #tx-thumb.open ~ .thumb-space { display: none; }
+  body:has(.thumb.open > .dock) #toasts { bottom: 20px; }
+}
+
+/* no blur support, or "Reduce transparency": solid surfaces, no shine */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glossy, .orb, #topbar { background: var(--card); }
+  .dock.glossy::before, .orb::before, #topbar::before { display: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glossy, .orb, #topbar { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .dock.glossy::before, .orb::before, #topbar::before { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #tx-dock, .thumb:not(.open) > .dock, .orb { transition: none; }
+}

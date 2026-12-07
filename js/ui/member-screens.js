@@ -76,11 +76,11 @@ async function homeScreen(root, ctx) {
   const alerts = budgets.alerts({ month, memberOnly: true });
 
   root.innerHTML = `
-    <div class="row between" style="margin-bottom:12px">
+    <div class="thumb open no-print"><div class="dock glossy"><div class="mrow wide">
       <button class="btn icon" data-mnav="-1" aria-label="Previous month">${icon('left')}</button>
       ${monthTitle(monthLabel(month))}
       <button class="btn icon" data-mnav="1" aria-label="Next month" ${month >= cur ? 'disabled' : ''}>${icon('right')}</button>
-    </div>
+    </div></div></div>
     ${inHandCard(month)}
     <div class="grid" style="grid-template-columns:1fr 1fr;gap:12px">
       <a class="card stat tile" href="#/transactions?m=${month}&t=income"><div class="label">Income</div><div class="value income">${money(tot.income)}</div></a>
@@ -98,7 +98,8 @@ async function homeScreen(root, ctx) {
         ${recent.length ? `<div class="list">${recent.map((t) => txRow(t)).join('')}</div>` : empty('No entries in this month.')}
       </div>
     </div>
-    <p style="text-align:center"><a class="btn primary" href="#/add">${icon('plus')} Add entry</a></p>`;
+    <p style="text-align:center"><a class="btn primary" href="#/add">${icon('plus')} Add entry</a></p>
+    <div class="thumb-space" aria-hidden="true"></div>`;
 
   const showMonth = (next) => {
     history.replaceState(history.state, '', next === cur ? '#/home' : `#/home?m=${next}`);

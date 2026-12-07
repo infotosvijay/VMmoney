@@ -61,8 +61,9 @@ export async function positionScreen(root, ctx) {
   tab = ctx.params.get('s') || tab;
   const body = { overview, banks, cash, cards }[tab] || overview;
   root.innerHTML = `
-    <div class="seg" style="margin-bottom:14px">${[['overview', 'Overview'], ['banks', 'Banks'], ['cash', 'Cash'], ['cards', 'Cards']].map(([k, l]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-    <div id="pos-body"></div>`;
+    <div class="thumb open no-print"><div class="dock glossy"><div class="seg" role="tablist" aria-label="Balances view">${[['overview', 'Overview'], ['banks', 'Banks'], ['cash', 'Cash'], ['cards', 'Cards']].map(([k, l]) => `<button type="button" role="tab" aria-selected="${tab === k}" data-tab="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div></div></div>
+    <div id="pos-body"></div>
+    <div class="thumb-space" aria-hidden="true"></div>`;
   const box = $('#pos-body', root);
   body(box, ctx);
 

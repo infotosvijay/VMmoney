@@ -199,10 +199,6 @@ export const chip = (text, color) => `<span class="chip" ${color ? `style="--c:$
 
 export const dot = (color) => `<span class="dot" style="background:${esc(color)}"></span>`;
 
-export function memberOptions(members, selected = '', all = 'All members') {
-  return `<option value="">${esc(all)}</option>` + members.map((m) => `<option value="${esc(m.id)}" ${m.id === selected ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
-}
-
 export function relTime(iso) {
   if (!iso) return 'never';
   const d = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);

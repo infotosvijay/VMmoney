@@ -47,6 +47,10 @@ const P = {
   backspace: '<path d="M21 5H9l-7 7 7 7h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1z"/><path d="m18 9-6 6M12 9l6 6"/>',
   phone: '<rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/>',
   laptop: '<rect x="4" y="4" width="16" height="11" rx="2"/><path d="M2 20h20"/>',
+  // people, for the Mine / partner / Family switch: VJ (man), MM (woman), the family (two adults and a child)
+  man: '<circle cx="12" cy="8" r="4"/><path d="M8.2 7.1c1.7.3 3.6-.3 4.8-1.7.7 1 1.8 1.6 2.9 1.6"/><path d="M4.5 21v-.5a7.5 7.5 0 0 1 15 0v.5"/>',
+  woman: '<circle cx="12" cy="8" r="4"/><path d="M8 8c0 3.3-.8 5.3-2.2 6.5 2 .5 3.9.1 5.2-1M16 8c0 3.3.8 5.3 2.2 6.5-2 .5-3.9.1-5.2-1"/><path d="M8.3 6.6c2-.2 3.5-1.1 4.3-2.4.6 1.2 1.7 2 3.1 2.3"/><path d="M4.5 21v-.5a7.5 7.5 0 0 1 15 0v.5"/>',
+  family: '<circle cx="7" cy="6.5" r="2.6"/><circle cx="17" cy="6.5" r="2.6"/><circle cx="12" cy="12.6" r="2.1"/><path d="M2.5 19.5v-1a4.5 4.5 0 0 1 6.8-3.9"/><path d="M21.5 19.5v-1a4.5 4.5 0 0 0-6.8-3.9"/><path d="M8.3 21.5v-.3a3.7 3.7 0 0 1 7.4 0v.3"/>',
 };
 
 /** Inline SVG. Decorative by default (hidden from screen readers); pass `label` when the icon stands alone. */

@@ -1,4 +1,4 @@
-// Shared list rows: who-is-viewing helpers, one transaction row, the day-grouped list and the category <select> options.
+// Shared list rows: who-is-viewing helpers (incl. the person-icon switch), one transaction row and the day-grouped list.
 
 import * as db from '../db.js';
 import { cfg } from '../db.js';
@@ -16,8 +16,21 @@ export function viewOf(P) {
   return { scope: w === 'me' ? 'mine' : 'all', memberId: w === 'other' ? otherMember(cfg.memberId).id : '', w, seg: fam };
 }
 
-export function whoSeg(w) {
+/** The person icon for a member: VJ is the man, MM the woman. */
+export const personIcon = (memberId) => (memberId === 'member-mm' ? 'woman' : 'man');
+
+/** Icon and name for each tab of the Mine / partner / Family switch. */
+export function whoTabs() {
   const o = otherMember(cfg.memberId);
+  return { me: [personIcon(cfg.memberId), `Mine (${cfg.memberName || 'me'})`], other: [personIcon(o.id), o.name], all: ['family', 'Family'] };
+}
+
+/** Mine / partner / Family. `icons`: person icons instead of words (the compact switch in the bottom bar). */
+export function whoSeg(w, { icons = false } = {}) {
+  const o = otherMember(cfg.memberId);
+  if (icons) {
+    return `<div class="seg who-seg icons no-print" role="tablist" aria-label="Whose entries">${Object.entries(whoTabs()).map(([k, [ico, l]]) => `<button type="button" role="tab" aria-selected="${w === k}" data-w="${k}" class="${w === k ? 'on' : ''}" aria-label="${esc(l)}" title="${esc(l)}">${icon(ico)}</button>`).join('')}</div>`;
+  }
   return `<div class="seg who-seg no-print" role="tablist" aria-label="Whose entries">${[['me', 'Mine'], ['other', o.name], ['all', 'Family']].map(([k, l]) => `<button type="button" role="tab" aria-selected="${w === k}" data-w="${k}" class="${w === k ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>`;
 }
 
@@ -81,18 +94,4 @@ export function groupedList(list, opts) {
     html += txRow(t, opts);
   }
   return html + (html ? '</div>' : '');
-}
-
-/** <option>s for a category select: main categories with their subcategories indented. Values are c:<id> / s:<id>. */
-export function catFilterOptions(selected) {
-  let h = '<option value="">All categories</option>';
-  for (const type of ['expense', 'income']) {
-    h += `<optgroup label="${type === 'expense' ? 'Expense' : 'Income'}">`;
-    for (const { cat, subs } of cats.tree(type, { includeArchived: true })) {
-      h += `<option value="c:${esc(cat.id)}" ${selected === `c:${cat.id}` ? 'selected' : ''}>${esc(cat.icon)} ${esc(cat.name)}</option>`;
-      for (const s of subs) h += `<option value="s:${esc(s.id)}" ${selected === `s:${s.id}` ? 'selected' : ''}>&nbsp;&nbsp;– ${esc(s.name)}</option>`;
-    }
-    h += '</optgroup>';
-  }
-  return h;
 }

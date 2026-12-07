@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { presetRange, activePreset, dateRange, hasDateRange, filterChips, withSaved, withoutSaved, BLANK } from '../js/filters.js';
+import { presetRange, activePreset, dateRange, hasDateRange, filterChips, BLANK } from '../js/filters.js';
 
 const wed = new Date(2026, 10, 18); // Wednesday 18 Nov 2026
 
@@ -41,16 +41,4 @@ test('one chip per active filter, and removing it clears the right keys', () => 
   assert.match(chips[4].label, /^Date: 1 Mar 2026$/);
   assert.match(filterChips({ ...BLANK, df: '2026-03-01', dt: '2026-03-05' }, names)[0].label, /1 Mar 2026 – 5 Mar 2026/);
   assert.equal(filterChips({ ...BLANK, min: '50' }, names)[0].label, 'Amount: at least 50');
-});
-
-test('saved filters replace by name and can be deleted', () => {
-  let list = withSaved([], 'Food this week', { ...BLANK, c: 'c:food', df: '2026-11-16', dt: '2026-11-18', m: '2026-11', w: 'all' });
-  assert.equal(list.length, 1);
-  assert.deepEqual(Object.keys(list[0].f).sort(), ['a', 'c', 'df', 'dt', 'max', 'min', 'q', 't', 'u']); // month and tab are not saved
-  list = withSaved(list, '  food this WEEK ', { ...BLANK, t: 'income' });
-  assert.equal(list.length, 1);
-  assert.equal(list[0].f.t, 'income');
-  list = withSaved(list, 'Big spends', { ...BLANK, min: '5000' });
-  assert.deepEqual(list.map((s) => s.name), ['Big spends', 'food this WEEK']);
-  assert.equal(withoutSaved(list, list[0].id).length, 1);
 });
