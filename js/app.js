@@ -39,6 +39,9 @@ async function main() {
   installKeypad();
   registerServiceWorker();
   setupInstall();
+  // the top bar's height, so things pinned under it (the Entries balance card) sit right below it
+  const top = document.getElementById('topbar');
+  if (top && 'ResizeObserver' in window) new ResizeObserver(() => document.documentElement.style.setProperty('--top-h', `${Math.round(top.getBoundingClientRect().height)}px`)).observe(top);
 
   try {
     if (!cfg.mode || !cfg.memberId) await onboarding();

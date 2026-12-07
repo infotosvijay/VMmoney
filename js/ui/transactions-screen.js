@@ -126,7 +126,7 @@ export async function transactionsScreen(root, ctx) {
       <span id="tx-forb">${filterOrb()}</span>
     </div>
     ${hub ? '' : installBanner() + syncReminder(hasChanges, peer)}
-    <div class="card">
+    <div class="card tx-head">
       <div class="row between" id="tx-bottom">${bottomHTML()}</div>
       <div class="chips active-chips" id="active-chips">${chipsHTML()}</div>
     </div>
