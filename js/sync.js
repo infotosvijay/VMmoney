@@ -3,11 +3,14 @@
 // Merge rules (see plan section 10):
 //  1. Match by id.  2. New id -> add.  3. Existing id -> later updatedAt wins.
 //  4. Tombstones (deleted:true) are never resurrected.
-//  5. A member package may only change that member's own records (categories excepted).
+//  5. A member package may only change that member's own records (categories, budgets and goals excepted).
 //  6. Checksum + schemaVersion verified before anything is merged.
 //  7. Importing the same file twice changes nothing.
 //  8. Phone <-> phone: each phone sends the other its own records plus the shared stores. What a phone receives
 //     that way is passed on to the hub with its next send, so either phone can bring the laptop up to date.
+//  9. Budgets and savings goals are shared: either phone may change them and the newest change wins everywhere.
+//     Two copies of the same budget (same category and who it is for) or goal (same name), made on different
+//     devices, are settled the same way: the most recently changed one stays, the others are removed.
 
 import * as db from './db.js';
 import { cfg } from './db.js';
@@ -18,7 +21,7 @@ import * as reports from './reports.js';
 const OWNED = ['transactions', 'accounts', 'recurring'];
 const MASTER_STORES = ['members', 'accounts', 'categories', 'transactions', 'budgets', 'recurring', 'holdings'];
 const RELAY_OWNED = ['transactions', 'accounts'];
-const RELAY_SHARED = ['categories', 'holdings'];
+const RELAY_SHARED = ['categories', 'holdings', 'budgets'];
 
 // ---------- envelope, checksum, optional encryption ----------
 
@@ -104,7 +107,33 @@ function planMerge(store, incoming, accept) {
   return plan;
 }
 
-const writePlan = (plan) => db.putMany(plan.store, [...plan.add, ...plan.update], { silent: false });
+async function writePlan(plan) {
+  const recs = [...plan.add, ...plan.update];
+  await db.putMany(plan.store, recs, { silent: false });
+  if (recs.length && SETTLED.includes(plan.store)) await settleDuplicates();
+}
+
+// ---------- shared budgets and goals: one of each, newest wins ----------
+
+const SETTLED = ['budgets', 'holdings'];
+const newer = (a, b) => ((a.updatedAt || '') !== (b.updatedAt || '') ? (a.updatedAt || '') > (b.updatedAt || '') : a.id > b.id);
+const SAME = {
+  budgets: { list: () => db.live('budgets'), key: (b) => [b.scope, b.scope === 'member' ? b.memberId : '', b.categoryId, b.subcategoryId || ''].join('|') },
+  holdings: { list: () => db.live('holdings').filter((h) => h.kind === 'goal'), key: (g) => String(g.name || '').trim().toLowerCase() },
+};
+
+/** Removes older copies of the same budget or goal, keeping the most recently changed one. Every device picks the same one. */
+export async function settleDuplicates() {
+  let removed = 0;
+  for (const [store, { list, key }] of Object.entries(SAME)) {
+    const keep = new Map();
+    const all = list();
+    for (const r of all) { const k = key(r); if (!keep.has(k) || newer(r, keep.get(k))) keep.set(k, r); }
+    const older = all.filter((r) => keep.get(key(r)) !== r).map((r) => r.id);
+    if (older.length) { await db.updateMany(store, older, { deleted: true }); removed += older.length; }
+  }
+  return removed;
+}
 
 function memberAccept(pkg) {
   return {
@@ -113,6 +142,7 @@ function memberAccept(pkg) {
     recurring: (r) => r.ownerId === pkg.fromMemberId,
     categories: () => true,
     holdings: () => true, // shared family documents: either member may edit any item
+    budgets: () => true, // shared too: the newest change wins
   };
 }
 
@@ -137,12 +167,13 @@ export async function buildMemberPackage({ full = false, forMemberId = cfg.membe
     recurring: mineRecs('recurring'),
     categories: withRelay('categories'),
     holdings: withRelay('holdings'),
+    budgets: withRelay('budgets'),
     member: who,
   };
   const relay = Object.fromEntries(RELAY_OWNED.map((s) => [s, relayed(s).filter((r) => r.ownerId !== forMemberId)]));
   if (RELAY_OWNED.some((s) => relay[s].length)) records.relay = relay;
   const pkg = await envelope('member', records, { since, full: full || !self, fromMemberId: forMemberId, fromMemberName: who.name });
-  const count = records.transactions.length + records.accounts.length + records.recurring.length + records.categories.length + records.holdings.length
+  const count = records.transactions.length + records.accounts.length + records.recurring.length + records.categories.length + records.holdings.length + records.budgets.length
     + relay.transactions.length + relay.accounts.length;
   const safeName = (who.name || 'member').toLowerCase().replace(/[^a-z0-9]+/g, '-');
   return { pkg, count, fileName: `mm-member-${safeName}-${stamp()}.json` };
@@ -159,7 +190,7 @@ export async function commitExport({ fileName, count, createdAt }) {
 export function previewMemberPackage(pkg) {
   if (pkg.packageType !== 'member') throw new Error(`${pkg.fileName || 'File'}: expected a member package`);
   const acc = memberAccept(pkg);
-  const plans = ['categories', 'accounts', 'transactions', 'recurring', 'holdings'].map((s) => planMerge(s, pkg.records[s], acc[s]));
+  const plans = ['categories', 'accounts', 'transactions', 'recurring', 'holdings', 'budgets'].map((s) => planMerge(s, pkg.records[s], acc[s]));
   // the other member's records this phone got from their phone (newer version wins as usual)
   const relayOk = (r) => r.ownerId !== pkg.fromMemberId && !!familyMember(r.ownerId);
   for (const s of RELAY_OWNED) {
@@ -178,7 +209,7 @@ export async function applyMemberPackage(preview) {
   // Categories first so entries always find them. New member-made categories wait for review.
   byStore.categories.add.forEach((c) => { if (!c.isDefault && cfg.mode === 'hub') c.pendingReview = c.pendingReview !== false; });
   await writePlan(byStore.categories);
-  for (const s of ['accounts', 'transactions', 'recurring', 'holdings']) await writePlan(byStore[s]);
+  for (const s of ['accounts', 'transactions', 'recurring', 'holdings', 'budgets']) await writePlan(byStore[s]);
   for (const p of plans.filter((x) => x.relay)) await writePlan(p);
   const m = pkg.records.member;
   if (m?.id === pkg.fromMemberId) {

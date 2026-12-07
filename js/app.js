@@ -58,6 +58,7 @@ async function startApp() {
   await db.setCfg('schemaVersion', 1);
   db.requestPersistence();
 
+  await sync.settleDuplicates(); // one copy of each shared budget / goal, newest wins
   const created = await recurring.runDue();
   if (created) toast(`${created} recurring ${created === 1 ? 'entry' : 'entries'} added`);
 

@@ -111,13 +111,13 @@ export async function clearStore(s) {
 
 export async function setCfg(key, value) {
   cfg[key] = value;
-  await req(store('settings', 'readwrite').put({ key, value }));
+  if (idb) await req(store('settings', 'readwrite').put({ key, value }));
   notify('settings');
 }
 
 export async function delCfg(key) {
   delete cfg[key];
-  await req(store('settings', 'readwrite').delete(key));
+  if (idb) await req(store('settings', 'readwrite').delete(key));
   notify('settings');
 }
 

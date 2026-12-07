@@ -733,3 +733,46 @@ body:has(.thumb.open > .dock) #toasts { bottom: calc(var(--dock-bottom) + 72px);
 @media (prefers-reduced-motion: reduce) {
   #tx-dock, .thumb:not(.open) > .dock, .orb { transition: none; }
 }
+
+/* ================================================================ v1.29 Glossy popups
+   Toasts ("Update available", "You have the latest version", Saved, Undo) and every sheet / dialog
+   ("Update ready", Filter, More, confirmations) use the same glossy glass as the bottom bar.
+   A tinted base under the gloss keeps text readable over whatever is behind it. */
+.toast, dialog.sheet {
+  color: var(--text);
+  background:
+    linear-gradient(180deg, var(--gloss-top) 0%, var(--gloss-mid) 52%, var(--gloss-bot) 100%),
+    color-mix(in srgb, var(--card) 78%, transparent);
+  border: 1px solid var(--spec);
+  -webkit-backdrop-filter: blur(24px) saturate(200%); backdrop-filter: blur(24px) saturate(200%);
+}
+.toast {
+  position: relative; overflow: hidden; border-radius: 16px; padding: 6px 10px 6px 18px; min-height: 52px;
+  box-shadow: inset 0 1px 0 var(--spec), inset 0 -1px 1px var(--sheen), 0 12px 32px rgba(0, 0, 0, .24);
+}
+.toast > * { position: relative; }
+.toast > span { font-weight: 600; }
+.toast button { color: var(--brand); padding: 0 10px; border-radius: 10px; }
+dialog.sheet { border-bottom: 0; box-shadow: inset 0 1px 0 var(--spec), 0 -12px 40px rgba(0, 0, 0, .28); }
+@media (min-width: 700px) { dialog.sheet { border-bottom: 1px solid var(--spec); box-shadow: inset 0 1px 0 var(--spec), 0 18px 48px rgba(0, 0, 0, .30); } }
+dialog.sheet::backdrop { background: rgba(0, 0, 0, .38); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+.sheet-head { background: transparent; }
+/* the shine, on the top edge only so it never washes over the text below */
+.toast::before, dialog.sheet::before {
+  content: ''; position: absolute; left: 10px; right: 10px; top: 1px; pointer-events: none;
+  background: linear-gradient(180deg, var(--sheen), transparent);
+}
+.toast::before { height: 48%; border-radius: 14px 14px 50% 50% / 14px 14px 8px 8px; }
+dialog.sheet::before { height: 40px; border-radius: 16px 16px 50% 50% / 16px 16px 10px 10px; }
+@media (hover: hover) and (pointer: fine) {
+  .toast button:hover { background: var(--brand-soft); }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .toast, dialog.sheet { background: var(--card); }
+  .toast::before, dialog.sheet::before { display: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .toast, dialog.sheet { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  dialog.sheet::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .toast::before, dialog.sheet::before { display: none; }
+}
