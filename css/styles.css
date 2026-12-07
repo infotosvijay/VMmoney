@@ -776,3 +776,54 @@ dialog.sheet::before { height: 40px; border-radius: 16px 16px 50% 50% / 16px 16p
   dialog.sheet::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
   .toast::before, dialog.sheet::before { display: none; }
 }
+
+/* ================================================================ v1.30 Glossy floating tab bar
+   Phones: the tab bar is a glossy glass pill lifted off the screen edges, the same material as the switcher
+   bar and the round buttons. The open tab sits on a soft blue glass pill; ＋ Add is a glossy blue button
+   inside the bar. --nav-h grows by the lift, so everything placed above the bar moves up with it. */
+@media (max-width: 899px) {
+  :root { --nav-h: 76px; }
+  #tabbar {
+    left: calc(10px + env(safe-area-inset-left)); right: calc(10px + env(safe-area-inset-right));
+    bottom: calc(10px + env(safe-area-inset-bottom)); min-height: 0; height: 62px; padding: 0 4px; border-radius: 24px;
+    color: var(--muted); border: 1px solid var(--spec);
+    background: linear-gradient(180deg, var(--gloss-top) 0%, var(--gloss-mid) 52%, var(--gloss-bot) 100%);
+    -webkit-backdrop-filter: blur(24px) saturate(200%); backdrop-filter: blur(24px) saturate(200%);
+    box-shadow: inset 0 1px 0 var(--spec), inset 0 -1px 1px var(--sheen), 0 12px 32px rgba(0, 0, 0, .22);
+  }
+  #tabbar::before {
+    content: ''; position: absolute; left: 12px; right: 12px; top: 1px; height: 48%; pointer-events: none;
+    border-radius: 22px 22px 50% 50% / 22px 22px 10px 10px; background: linear-gradient(180deg, var(--sheen), transparent);
+  }
+  #tabbar .nav-item { position: relative; min-height: 44px; }
+  #tabbar .nav-item > * { position: relative; }
+  #tabbar .nav-item.active:not(.add)::before {
+    content: ''; position: absolute; inset: 7px 4px; border-radius: 14px; background: var(--brand-soft); box-shadow: inset 0 1px 0 var(--sheen);
+  }
+  /* ＋ Add: inside the bar, glossy blue glass; its "Add" word stays for screen readers only */
+  #tabbar .nav-item.add .ico {
+    position: relative; overflow: hidden; width: 50px; height: 44px; margin: 0; border-radius: 16px; font-size: 1.4rem;
+    color: var(--brand-ink); border: 1px solid color-mix(in srgb, var(--brand) 55%, var(--spec));
+    background: linear-gradient(180deg, rgba(255, 255, 255, .30) 0%, rgba(255, 255, 255, .06) 52%, rgba(255, 255, 255, .14) 100%), var(--brand);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), inset 0 -1px 1px rgba(255, 255, 255, .18), 0 6px 16px color-mix(in srgb, var(--brand) 40%, transparent);
+    transition: transform .12s ease;
+  }
+  #tabbar .nav-item.add .ico::before {
+    content: ''; position: absolute; left: 5px; right: 5px; top: 1px; height: 48%; pointer-events: none;
+    border-radius: 14px 14px 50% 50% / 14px 14px 8px 8px; background: linear-gradient(180deg, rgba(255, 255, 255, .42), transparent);
+  }
+  #tabbar .nav-item.add .ico svg { position: relative; }
+  #tabbar .nav-item.add:active .ico { transform: scale(.94); }
+  #tabbar .nav-item.add > span:not(.ico) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  #tabbar .nav-item:focus-visible { outline: none; }
+  #tabbar .nav-item:focus-visible::after { content: ''; position: absolute; inset: 5px 2px; border-radius: 14px; outline: 2px solid var(--brand); outline-offset: 0; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  #tabbar { background: var(--card); }
+  #tabbar::before, #tabbar .nav-item.add .ico::before { display: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  #tabbar { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  #tabbar::before, #tabbar .nav-item.add .ico::before { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { #tabbar .nav-item.add .ico { transition: none; } }
