@@ -841,3 +841,29 @@ dialog.sheet::before { height: 40px; border-radius: 16px 16px 50% 50% / 16px 16p
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .tx-head { background: var(--card); } }
 @media (prefers-reduced-transparency: reduce) { .tx-head { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 @media print { .tx-head { position: static; } }
+
+/* ================================================================ v1.32 Glow glass for pinned and slide-up surfaces
+   The pinned Entries balance card, the toasts ("Update available", "You have the latest version") and every
+   slide-up sheet ("Update ready", More, Filter, confirmations) take the page glow's blue and violet, lit from
+   two corners behind the glass, instead of the plain card colour (which read as black in dark mode). */
+:root { --tint-a: rgba(59, 130, 246, .30); --tint-b: rgba(167, 139, 250, .30); --tint-base: rgba(245, 247, 251, .55); }
+:root[data-theme="dark"] { --tint-a: rgba(37, 99, 235, .62); --tint-b: rgba(124, 58, 237, .58); --tint-base: rgba(10, 14, 30, .45); }
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="auto"] { --tint-a: rgba(37, 99, 235, .62); --tint-b: rgba(124, 58, 237, .58); --tint-base: rgba(10, 14, 30, .45); }
+}
+.tx-head, .toast, dialog.sheet {
+  --muted: color-mix(in srgb, var(--text) 78%, transparent);
+  background:
+    linear-gradient(180deg, var(--gloss-top) 0%, var(--gloss-mid) 52%, var(--gloss-bot) 100%),
+    radial-gradient(circle at 0% 0%, var(--tint-a) 0, transparent 70%),
+    radial-gradient(circle at 100% 100%, var(--tint-b) 0, transparent 70%),
+    var(--tint-base);
+}
+/* icons in a sheet's list (More) sit on small blue glass tiles */
+dialog.sheet .list-item .avatar { color: var(--brand); background: var(--brand-soft); box-shadow: inset 0 1px 0 var(--sheen); }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .tx-head, .toast, dialog.sheet { background: radial-gradient(circle at 0% 0%, var(--tint-a) 0, transparent 70%), radial-gradient(circle at 100% 100%, var(--tint-b) 0, transparent 70%), var(--card); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .tx-head, .toast, dialog.sheet { background: radial-gradient(circle at 0% 0%, var(--tint-a) 0, transparent 70%), radial-gradient(circle at 100% 100%, var(--tint-b) 0, transparent 70%), var(--card); }
+}
