@@ -71,6 +71,11 @@ export async function entryScreen(root, ctx) {
     const archivedPick = existing && st.categoryId && !picked ? cats.get(st.categoryId) : null;
     const subPicked = picked?.subs.find((x) => x.id === st.subcategoryId);
     const archivedSub = existing && picked && st.subcategoryId && !subPicked ? cats.get(st.subcategoryId) : null;
+    // order: category, subcategory, then amount (a transfer has no category, so its amount comes first)
+    const amountHTML = st.split && !isT ? '' : `<label class="card amount-card ${st.type}-t ${invalid === 'amount' ? 'invalid' : ''}" style="display:block;margin-bottom:0">
+          <span class="lbl">Amount</span>
+          <input id="amount" class="amount-input" inputmode="none" data-keypad autocomplete="off" placeholder="0" value="${esc(st.amount)}" aria-label="Amount (${esc(cfg.currency || 'INR')})" ${invalid === 'amount' ? 'aria-invalid="true"' : ''}>
+        </label>`;
     root.innerHTML = `
       <form id="f" class="stack" novalidate>
         <div class="seg" role="tablist">
@@ -79,10 +84,7 @@ export async function entryScreen(root, ctx) {
         ${isT ? `<div class="row" style="flex-wrap:nowrap;gap:6px"><div class="seg grow"><button type="button" data-xfer="own" class="${mT ? '' : 'on'}">My accounts</button><button type="button" data-xfer="member" class="${mT ? 'on' : ''}">With ${esc(other.name)}</button></div>
           <button type="button" class="icon-btn" data-xinfo aria-label="How transfers with ${esc(other.name)} work" style="color:var(--muted)">${icon('info')}</button></div>
         ${mT ? `<div class="seg"><button type="button" data-dir="out" class="${st.direction === 'in' ? '' : 'on'}">${icon('arrowUp')} I paid ${esc(other.name)}</button><button type="button" data-dir="in" class="${st.direction === 'in' ? 'on' : ''}">${icon('arrowDown')} ${esc(other.name)} paid me</button></div>` : ''}` : ''}
-        ${st.split && !isT ? '' : `<label class="card amount-card ${st.type}-t ${invalid === 'amount' ? 'invalid' : ''}" style="display:block;margin-bottom:0">
-          <span class="lbl">Amount</span>
-          <input id="amount" class="amount-input" inputmode="none" data-keypad autocomplete="off" placeholder="0" value="${esc(st.amount)}" aria-label="Amount (${esc(cfg.currency || 'INR')})" ${invalid === 'amount' ? 'aria-invalid="true"' : ''}>
-        </label>`}
+        ${isT ? amountHTML : ''}
         ${isT ? '' : st.split ? splitHTML() : `
         <div id="cat-block" class="${invalid === 'category' ? 'invalid' : ''}">
           <div class="card-head"><b>Category</b>${picked || archivedPick ? '' : `<button type="button" class="btn small ghost" data-newcat>${icon('plus')} New</button>`}</div>
@@ -96,6 +98,7 @@ export async function entryScreen(root, ctx) {
             ${archivedSub ? `<button type="button" class="cat-tile on" disabled><span class="e">${esc(cats.icon(archivedSub))}</span>${esc(archivedSub.name)} (archived)</button>` : ''}
             ${picked.subs.filter((s) => !subPicked || s.id === st.subcategoryId).map((s) => `<button type="button" class="cat-tile ${s.id === st.subcategoryId ? 'on' : ''}" data-sub="${esc(s.id)}" ${s.id === st.subcategoryId ? 'aria-pressed="true"' : ''}><span class="e">${esc(cats.icon(s))}</span>${esc(s.name)}</button>`).join('')}
           </div>` : '<span class="muted small">No subcategories yet.</span>'}</div>` : ''}`}
+        ${isT ? '' : amountHTML}
         <div>
           <span class="lbl">${mT ? (st.direction === 'in' ? 'Received into' : 'Paid from') : isT ? 'Move money' : st.type === 'income' ? 'Received into' : 'Paid from'}</span>
           ${isT && !mT ? `<div class="seg">${[[accounts[0], accounts[1]], [accounts[1], accounts[0]]].map(([f, to]) => `<button type="button" data-xdir="${esc(f.id)}|${esc(to.id)}" class="${st.accountId === f.id ? 'on' : ''}">${esc(f.name)} → ${esc(to.name)}</button>`).join('')}</div>`
@@ -160,7 +163,7 @@ export async function entryScreen(root, ctx) {
       Object.assign(st, { amount: '', note: '', repeat: '', subcategoryId: null, split: st.split ? st.split.map(() => ({ cat: '', amount: '' })) : null });
       draw();
       window.scrollTo({ top: 0, behavior: 'smooth' }); // ready for the next category
-      { const a = $('#amount', root); a?.focus({ preventScroll: true }); openKeypad(a); }
+      if (st.type === 'transfer') askAmount();
     } else (existing || ctx.params.get('date')) && history.length > 1 ? history.back() : ctx.go('transactions');
   }
 
@@ -227,16 +230,20 @@ export async function entryScreen(root, ctx) {
           <li>Moves between your own accounts don't change your total.</li>
           <li>Never counts as income or spending.</li></ul>`);
       }
-      else if (b.dataset.cat) { sync(); if (invalid === 'category') invalid = ''; const same = st.categoryId === b.dataset.cat; st.categoryId = same ? null : b.dataset.cat; st.subcategoryId = null; draw(); }
-      else if (b.dataset.sub) { sync(); st.subcategoryId = st.subcategoryId === b.dataset.sub ? null : b.dataset.sub; draw(); }
+      else if (b.dataset.cat) {
+        sync(); if (invalid === 'category') invalid = '';
+        const same = st.categoryId === b.dataset.cat; st.categoryId = same ? null : b.dataset.cat; st.subcategoryId = null; draw();
+        if (!same && !cats.tree(st.type, { includeArchived: false }).find((x) => x.cat.id === st.categoryId)?.subs.length) askAmount();
+      }
+      else if (b.dataset.sub) { sync(); const same = st.subcategoryId === b.dataset.sub; st.subcategoryId = same ? null : b.dataset.sub; draw(); if (!same) askAmount(); }
       else if ('newcat' in b.dataset) {
         sync();
         const name = await promptDialog({ title: `New ${st.type} category`, label: 'Category name' });
-        if (name?.trim()) { const c = await cats.create({ name, type: st.type }); st.categoryId = c.id; st.subcategoryId = null; draw(); }
+        if (name?.trim()) { const c = await cats.create({ name, type: st.type }); st.categoryId = c.id; st.subcategoryId = null; draw(); askAmount(); }
       } else if ('newsub' in b.dataset) {
         sync();
         const name = await promptDialog({ title: `New subcategory in ${cats.name(st.categoryId)}`, label: 'Subcategory name' });
-        if (name?.trim()) { const c = await cats.create({ name, type: st.type, parentId: st.categoryId }); st.subcategoryId = c.id; draw(); }
+        if (name?.trim()) { const c = await cats.create({ name, type: st.type, parentId: st.categoryId }); st.subcategoryId = c.id; draw(); askAmount(); }
       } else if ('again' in b.dataset) save(true);
       else if ('delete' in b.dataset) {
         await tx.remove(existing.id);
@@ -256,7 +263,14 @@ export async function entryScreen(root, ctx) {
     if (dateIn) dateIn.onchange = () => { sync(); if (st.date) draw(); };
   }
 
+  /** Open the number pad on an empty amount: after the category is chosen, or straight away for a transfer. */
+  function askAmount() {
+    const a = $('#amount', root);
+    if (!a || a.value) return;
+    a.focus({ preventScroll: true }); openKeypad(a);
+  }
+
   draw();
-  // a new entry starts with the amount: the number pad opens straight away
-  if (!existing) { const a = $('#amount', root); a?.focus({ preventScroll: true }); openKeypad(a); }
+  // a new entry starts with the category; only a transfer (no category) opens the number pad straight away
+  if (!existing && st.type === 'transfer') askAmount();
 }
